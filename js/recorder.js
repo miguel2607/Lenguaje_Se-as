@@ -1,93 +1,115 @@
 /* =========================================================
-   Grabador de señas
+   Pestaña "Grabar señas"
 
-   Usa la misma detección del paso 1 para guardar cómo se hace una
-   seña: durante unos segundos copia, cuadro a cuadro, los puntos de
-   manos, cara y cuerpo. Luego los convierte con buildSign() y los
-   guarda en la biblioteca con la palabra (o letra) que escribiste.
+   Graba el video de cada seña con la cámara del celular y lo guarda
+   con la palabra (o letra) que escribiste. También permite subir un
+   video que ya tengas en la galería.
 
-   Además graba el VIDEO de la cámara al mismo tiempo. Al traducir se
-   muestra ese video original; el movimiento guardado lo usa el
-   personaje 3D cuando eliges verlo a él.
-
-   También se puede subir un video ya grabado (por ejemplo, con la
-   cámara del celular). De ese solo se guarda el video.
+   Pasos al grabar:
+   1. Abres la cámara (frontal o trasera).
+   2. Escribes la palabra y tocas "Grabar".
+   3. Cuenta regresiva de 3 segundos para ponerte en posición.
+   4. Haces la seña y tocas "Detener" (o se detiene sola a los 10 s).
+   5. El video se guarda en el celular (video-store.js).
 
    Quien grabe debería ser una persona que conozca bien la LSC.
    ========================================================= */
 
-import { buildSign, captureFrame } from './sign-format.js';
-import { makeSignKey } from './sign-library.js';
-import { normalizeText } from './text-to-sign.js';
-import { BASIC_WORDS, BASIC_LETTERS } from './basic-signs.js';
+import { openCamera, closeCamera } from './camera.js';
 import { pickVideoFormat } from './video-store.js';
+import { normalizeText, makeSignKey } from './text-to-sign.js';
+import { BASIC_WORDS, BASIC_LETTERS } from './basic-signs.js';
 
 const COUNTDOWN_SECONDS = 3;
-const VALID_LETTERS = /^([a-zñ0-9]|ch|ll|rr)$/;
+const MAX_RECORD_SECONDS = 10;
+const MIN_RECORD_SECONDS = 0.5;
 const MAX_UPLOAD_MB = 80;
-// Calidad del video grabado: suficiente para ver los dedos sin pesar mucho
+// Calidad del video: suficiente para ver los dedos sin pesar mucho
 const VIDEO_BITS_PER_SECOND = 2_500_000;
-
-/** Graba el video de la cámara. stop() devuelve el archivo (Blob) o null. */
-function startVideoRecording(stream) {
-  const format = pickVideoFormat();
-  if (!stream || format === null) return { stop: async () => null };
-  let recorder;
-  try {
-    recorder = new MediaRecorder(stream, {
-      ...(format ? { mimeType: format } : {}),
-      videoBitsPerSecond: VIDEO_BITS_PER_SECOND,
-    });
-  } catch (error) {
-    console.warn('No se pudo grabar video:', error);
-    return { stop: async () => null };
-  }
-  const chunks = [];
-  recorder.ondataavailable = (event) => {
-    if (event.data.size > 0) chunks.push(event.data);
-  };
-  recorder.start();
-  return {
-    stop: () => new Promise((resolve) => {
-      recorder.onstop = () => resolve(chunks.length
-        ? new Blob(chunks, { type: recorder.mimeType || format || 'video/webm' })
-        : null);
-      recorder.stop();
-    }),
-  };
-}
+const VALID_LETTERS = /^([a-zñ0-9]|ch|ll|rr)$/;
 
 /**
- * Conecta los controles de grabación de la página.
- * - library: la biblioteca de señas (movimientos)
+ * Conecta la pestaña de grabación.
  * - videos: el almacén de videos
- * - getStream(): la transmisión de la cámara (para grabar el video)
- * - isCameraReady(): dice si la cámara y MediaPipe ya están listos
- * - enableAllDetectors(): enciende manos, cara y postura
- * Devuelve handleFrame(results, aspect), que main.js llama en cada cuadro.
+ * Devuelve { pause } para apagar la cámara al salir de la pestaña.
  */
-export function initRecorder({ library, videos, getStream, isCameraReady, enableAllDetectors }) {
+export function initRecorder({ videos }) {
+  const video = document.getElementById('rec-camera-video');
+  const startPanel = document.getElementById('rec-start-panel');
+  const startButton = document.getElementById('rec-start-button');
+  const errorPanel = document.getElementById('rec-error-panel');
+  const errorTitle = document.getElementById('rec-error-title');
+  const errorMessage = document.getElementById('rec-error-message');
+  const retryButton = document.getElementById('rec-retry-button');
+  const switchButton = document.getElementById('switch-camera');
   const typeSelect = document.getElementById('record-type');
   const labelInput = document.getElementById('record-label');
-  const durationSelect = document.getElementById('record-duration');
   const recordButton = document.getElementById('record-button');
+  const uploadInput = document.getElementById('upload-input');
   const statusText = document.getElementById('record-status');
   const overlay = document.getElementById('record-overlay');
-  const uploadInput = document.getElementById('upload-input');
 
-  const hasSign = (key) => Boolean(library.get(key) || videos.has(key));
-
-  // Estado: 'idle' (quieto) → 'countdown' → 'recording'
+  let stream = null;
+  let facingMode = 'user';
+  // Estado: 'idle' (quieto) → 'countdown' → 'recording' → 'saving'
   let state = 'idle';
-  let frames = [];
-  let recordStart = 0;
-  let recordDurationMs = 0;
-  let finishRecording = null;
+  let stopRecording = null; // función para detener la grabación en curso
+  let cancelled = false;    // si se sale de la pestaña durante la cuenta regresiva
 
   function setStatus(message, kind = '') {
     statusText.textContent = message;
     statusText.className = 'record-status ' + kind;
   }
+
+  // ---------- Cámara ----------
+
+  function showError(error) {
+    errorTitle.textContent = error.title ?? 'Algo salió mal';
+    errorMessage.textContent = error.message;
+    errorPanel.hidden = false;
+    startPanel.hidden = true;
+  }
+
+  async function startCamera() {
+    errorPanel.hidden = true;
+    startPanel.hidden = true;
+    try {
+      closeCamera(stream);
+      stream = await openCamera(facingMode);
+      video.srcObject = stream;
+      // La cámara frontal se ve como espejo (más natural); la trasera no.
+      // El video guardado NO queda en espejo: se ve como te vería otra persona.
+      video.classList.toggle('mirror', facingMode === 'user');
+      await video.play();
+      switchButton.hidden = false;
+    } catch (error) {
+      stream = null;
+      showError(error);
+    }
+  }
+
+  /** Apaga la cámara (al salir de la pestaña o si la app pasa a segundo plano). */
+  function pause() {
+    if (state === 'recording') stopRecording?.();
+    if (state === 'countdown') cancelled = true;
+    if (!stream) return;
+    closeCamera(stream);
+    stream = null;
+    video.srcObject = null;
+    switchButton.hidden = true;
+    errorPanel.hidden = true;
+    startPanel.hidden = false;
+  }
+
+  startButton.addEventListener('click', startCamera);
+  retryButton.addEventListener('click', startCamera);
+  switchButton.addEventListener('click', () => {
+    if (state !== 'idle') return;
+    facingMode = facingMode === 'user' ? 'environment' : 'user';
+    startCamera();
+  });
+
+  // ---------- Qué se va a grabar ----------
 
   // Al cambiar entre palabra y letra, ajustamos la ayuda del campo
   typeSelect.addEventListener('change', () => {
@@ -96,7 +118,7 @@ export function initRecorder({ library, videos, getStream, isCameraReady, enable
     labelInput.maxLength = isLetter ? 2 : 40;
   });
 
-  /** Revisa el texto escrito y devuelve la clave, o null si no es válido. */
+  /** Revisa el texto escrito y devuelve { key, label }, o null si no es válido. */
   function validateLabel() {
     const isLetter = typeSelect.value === 'letter';
     const text = normalizeText(labelInput.value);
@@ -108,86 +130,120 @@ export function initRecorder({ library, videos, getStream, isCameraReady, enable
       setStatus('Para letras escribe solo una letra (a–z, ñ) o ch, ll, rr.', 'error');
       return null;
     }
-    return { key: makeSignKey(text, isLetter), label: text };
+    return { key: makeSignKey(text, isLetter), label: isLetter ? text.toUpperCase() : text };
+  }
+
+  const confirmReplace = (target) => !videos.has(target.key) ||
+    window.confirm(`Ya hay un video para "${target.label}". ¿Quieres reemplazarlo?`);
+
+  async function saveVideo(target, blob) {
+    try {
+      await videos.save(target.key, blob);
+      const size = blob.size >= 1e6 ? `${(blob.size / 1e6).toFixed(1)} MB` : `${Math.round(blob.size / 1e3)} KB`;
+      setStatus(`✓ Guardado "${target.label}" (${size}). ` +
+        'Pruébalo en la pestaña "Texto a señas".', 'success');
+      labelInput.value = '';
+    } catch (error) {
+      setStatus(error.message, 'error');
+    }
+  }
+
+  // ---------- Grabar ----------
+
+  function setRecordButton(mode) {
+    recordButton.textContent = mode === 'stop' ? '■ Detener' : '● Grabar';
+    recordButton.disabled = mode === 'disabled';
+  }
+
+  function resetAfterRecording(message, kind) {
+    state = 'idle';
+    overlay.hidden = true;
+    setRecordButton('record');
+    if (message) setStatus(message, kind);
   }
 
   async function startRecording() {
-    if (state !== 'idle') return;
-    if (!isCameraReady()) {
-      setStatus('Primero toca "Iniciar cámara" y espera a que cargue.', 'error');
+    if (!stream) {
+      setStatus('Primero toca "Abrir cámara".', 'error');
       return;
     }
     const target = validateLabel();
-    if (!target) return;
-
-    if (hasSign(target.key) &&
-        !window.confirm(`Ya existe una seña para "${target.label}". ¿Quieres reemplazarla?`)) {
-      return;
-    }
-
-    enableAllDetectors();
-    recordButton.disabled = true;
+    if (!target || !confirmReplace(target)) return;
 
     // Cuenta regresiva para que alcances a ponerte en posición
     state = 'countdown';
+    cancelled = false;
+    setRecordButton('disabled');
     overlay.hidden = false;
     overlay.className = 'record-overlay countdown';
-    for (let n = COUNTDOWN_SECONDS; n > 0; n--) {
+    for (let n = COUNTDOWN_SECONDS; n > 0 && !cancelled; n--) {
       overlay.textContent = n;
       setStatus(`Prepárate para hacer la seña de "${target.label}"…`);
       await new Promise((r) => setTimeout(r, 1000));
     }
-
-    // Grabación: handleFrame() va llenando "frames"
-    frames = [];
-    recordDurationMs = Number(durationSelect.value) * 1000;
-    recordStart = performance.now();
-    state = 'recording';
-    overlay.className = 'record-overlay recording';
-    overlay.textContent = '● Grabando';
-    setStatus(`Haz la seña de "${target.label}" ahora.`);
-    const videoRecording = startVideoRecording(getStream());
-    await new Promise((resolve) => {
-      finishRecording = resolve;
-      // Seguro: si la detección se pausa (cambias de pestaña), terminamos igual
-      setTimeout(resolve, recordDurationMs + 1500);
-    });
-    state = 'saving';
-    const videoBlob = await videoRecording.stop();
-
-    // Guardar: primero el video, luego el movimiento para el personaje
-    overlay.hidden = true;
-    const saved = [];
-    const problems = [];
-    if (videoBlob) {
-      try {
-        await videos.save(target.key, videoBlob);
-        saved.push(`video de ${(videoBlob.size / 1e6).toFixed(1)} MB`);
-      } catch (error) {
-        problems.push(error.message);
-      }
-    } else {
-      problems.push('Este navegador no permitió grabar el video.');
+    if (cancelled || !stream) {
+      resetAfterRecording('Grabación cancelada.');
+      return;
     }
+
+    // Grabación con MediaRecorder (graba lo que muestra la cámara)
+    const format = pickVideoFormat();
+    let recorder;
     try {
-      const sign = buildSign(target.label, frames);
-      library.save(target.key, sign);
-      saved.push('movimiento para el personaje');
-    } catch (error) {
-      problems.push(error.message);
+      recorder = new MediaRecorder(stream, {
+        ...(format ? { mimeType: format } : {}),
+        videoBitsPerSecond: VIDEO_BITS_PER_SECOND,
+      });
+    } catch {
+      resetAfterRecording('Este navegador no permite grabar video.', 'error');
+      return;
     }
+    const chunks = [];
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data);
+    };
+    const stopped = new Promise((resolve) => { recorder.onstop = resolve; });
 
-    state = 'idle';
-    recordButton.disabled = false;
-    if (saved.length) {
-      setStatus(`✓ Guardada "${target.label}" (${saved.join(' + ')}). ` +
-        'Pruébala en la pestaña "Texto a señas".' + (problems.length ? ' Aviso: ' + problems.join(' ') : ''),
-        'success');
-      labelInput.value = '';
+    state = 'recording';
+    recorder.start();
+    const startTime = performance.now();
+    overlay.className = 'record-overlay recording';
+    overlay.textContent = '● Grabando 0.0 s';
+    setRecordButton('stop');
+    setStatus(`Haz la seña de "${target.label}" y toca "Detener" al terminar.`);
+
+    stopRecording = () => {
+      if (recorder.state !== 'inactive') recorder.stop();
+    };
+    // Reloj en pantalla + parada automática
+    const timer = setInterval(() => {
+      const seconds = (performance.now() - startTime) / 1000;
+      overlay.textContent = `● Grabando ${seconds.toFixed(1)} s`;
+      if (seconds >= MAX_RECORD_SECONDS) stopRecording();
+    }, 100);
+    await stopped;
+    clearInterval(timer);
+    stopRecording = null;
+
+    state = 'saving';
+    overlay.hidden = true;
+    setRecordButton('disabled');
+    const seconds = (performance.now() - startTime) / 1000;
+    if (chunks.length === 0 || seconds < MIN_RECORD_SECONDS) {
+      setStatus('La grabación quedó vacía o muy corta. Inténtalo de nuevo.', 'error');
     } else {
-      setStatus(problems.join(' '), 'error');
+      await saveVideo(target, new Blob(chunks, { type: recorder.mimeType || format || 'video/webm' }));
     }
+    resetAfterRecording();
   }
+
+  recordButton.addEventListener('click', () => {
+    if (state === 'recording') stopRecording?.();
+    else if (state === 'idle') startRecording();
+  });
+  labelInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && state === 'idle') startRecording();
+  });
 
   // ---------- Subir un video ya grabado ----------
 
@@ -204,20 +260,8 @@ export function initRecorder({ library, videos, getStream, isCameraReady, enable
       return;
     }
     const target = validateLabel();
-    if (!target) return;
-    if (hasSign(target.key) &&
-        !window.confirm(`Ya existe una seña para "${target.label}". ¿Quieres reemplazarla por este video?`)) {
-      return;
-    }
-    try {
-      await videos.save(target.key, file);
-      // El movimiento anterior ya no corresponde a este video: se borra
-      if (library.local?.[target.key]) library.remove(target.key);
-      setStatus(`✓ Video guardado para "${target.label}" (${(file.size / 1e6).toFixed(1)} MB).`, 'success');
-      labelInput.value = '';
-    } catch (error) {
-      setStatus(error.message, 'error');
-    }
+    if (!target || !confirmReplace(target)) return;
+    await saveVideo(target, file);
   });
 
   // ---------- Lista guiada de señas básicas ----------
@@ -240,7 +284,7 @@ export function initRecorder({ library, videos, getStream, isCameraReady, enable
     let done = 0;
     list.replaceChildren();
     for (const text of items) {
-      const recorded = hasSign(makeSignKey(text, isLetter));
+      const recorded = videos.has(makeSignKey(text, isLetter));
       if (recorded) done++;
       const li = document.createElement('li');
       const button = document.createElement('button');
@@ -260,24 +304,8 @@ export function initRecorder({ library, videos, getStream, isCameraReady, enable
     progress.textContent = `${done} / ${BASIC_WORDS.length + BASIC_LETTERS.length}`;
   }
 
-  library.addEventListener('change', renderBasics);
   videos.addEventListener('change', renderBasics);
   renderBasics();
 
-  recordButton.addEventListener('click', startRecording);
-  labelInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') startRecording();
-  });
-
-  /** Se llama en cada cuadro detectado. Solo guarda mientras se graba. */
-  function handleFrame(results, aspect) {
-    if (state !== 'recording') return;
-    const elapsed = performance.now() - recordStart;
-    frames.push(captureFrame(results, aspect, elapsed));
-    const remaining = Math.max(0, (recordDurationMs - elapsed) / 1000);
-    overlay.textContent = `● Grabando ${remaining.toFixed(1)} s`;
-    if (elapsed >= recordDurationMs) finishRecording();
-  }
-
-  return { handleFrame };
+  return { pause };
 }

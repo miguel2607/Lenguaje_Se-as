@@ -1,8 +1,8 @@
 /* =========================================================
    Lista de señas básicas para empezar
 
-   Es solo la LISTA de qué grabar (no contiene movimientos). En la
-   pestaña "Cámara" aparece como fichas: tocas una, se prepara el
+   Es solo la LISTA de qué grabar (no contiene videos). En la
+   pestaña "Grabar señas" aparece como fichas: tocas una, se prepara el
    grabador y la grabas. Las ya grabadas se marcan con ✓.
 
    Puedes agregar o quitar palabras aquí. Las frases de varias

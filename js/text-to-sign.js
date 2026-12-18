@@ -4,9 +4,9 @@
    Reglas (versión inicial, simple a propósito):
    1. Se normaliza el texto: minúsculas, sin tildes (pero la "ñ" se
       conserva) y sin signos de puntuación.
-   2. Se buscan señas grabadas de hasta 3 palabras seguidas
+   2. Se buscan videos grabados de hasta 3 palabras seguidas
       ("buenos días" antes que "buenos"), prefiriendo la más larga.
-   3. Si una palabra no tiene seña, se deletrea con el alfabeto
+   3. Si una palabra no tiene video, se deletrea con el alfabeto
       manual (dactilología): una seña por letra.
 
    Importante: la LSC tiene su propia gramática y su propio orden de
@@ -52,17 +52,21 @@ function splitIntoLetters(word, available) {
   return letters;
 }
 
+/** Clave con la que se guarda el video de una palabra o una letra. */
+export function makeSignKey(text, isLetter) {
+  const normalized = normalizeText(text);
+  return isLetter ? LETTER_PREFIX + normalized : normalized;
+}
+
 /**
  * Convierte un texto en una lista de elementos a reproducir.
  * Cada elemento es:
- *   { kind: 'sign',   label: 'hola',  sign, video }               seña grabada
- *   { kind: 'letter', label: 'a', word: 'ana', sign, video }      letra deletreada
- * "sign" es el movimiento (o null) y "video" la clave de su video (o null).
- * "videos" es opcional: el almacén de videos.
+ *   { kind: 'sign',   label: 'hola', video: 'hola' }                    palabra con video
+ *   { kind: 'letter', label: 'a', word: 'ana', video: 'letra:a'|null }  letra deletreada
+ * "videos" es el almacén de videos (video-store.js).
  */
-export function textToSequence(text, library, videos = null) {
-  const hasVideo = (key) => Boolean(videos?.has(key));
-  const available = (key) => Boolean(library.get(key)) || hasVideo(key);
+export function textToSequence(text, videos) {
+  const available = (key) => videos.has(key);
   const words = normalizeText(text).split(' ').filter(Boolean);
   const items = [];
   let i = 0;
@@ -73,7 +77,7 @@ export function textToSequence(text, library, videos = null) {
     for (let n = Math.min(MAX_PHRASE_WORDS, words.length - i); n >= 1; n--) {
       const phrase = words.slice(i, i + n).join(' ');
       if (available(phrase)) {
-        items.push({ kind: 'sign', label: phrase, sign: library.get(phrase), video: hasVideo(phrase) ? phrase : null });
+        items.push({ kind: 'sign', label: phrase, video: phrase });
         i += n;
         matched = true;
         break;
@@ -81,11 +85,11 @@ export function textToSequence(text, library, videos = null) {
     }
 
     if (!matched) {
-      // Sin seña: deletrear la palabra
+      // Sin video: deletrear la palabra
       const word = words[i];
       for (const letter of splitIntoLetters(word, available)) {
         const key = LETTER_PREFIX + letter;
-        items.push({ kind: 'letter', label: letter, word, sign: library.get(key), video: hasVideo(key) ? key : null });
+        items.push({ kind: 'letter', label: letter, word, video: available(key) ? key : null });
       }
       i++;
     }

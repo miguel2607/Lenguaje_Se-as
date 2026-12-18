@@ -1,26 +1,24 @@
 /* =========================================================
-   Vista "Texto a señas"
+   Pestaña "Texto a señas"
 
-   - Escribes un texto y se reproduce en señas: con los VIDEOS
-     originales (uno tras otro) o con el personaje 3D, según "Mostrar".
-     Si una seña no tiene video, la hace el personaje; si no tiene
-     movimiento, se muestra su video.
-   - Debajo se ve la secuencia: cada palabra con seña grabada aparece
-     en verde; las que se deletrean, letra por letra.
-   - Al final está la lista de señas guardadas (reproducir, borrar,
-     exportar e importar).
+   - Escribes un texto y se reproducen los videos de las señas, uno
+     tras otro.
+   - Las palabras sin video se deletrean: cada letra con su video. Si
+     una letra tampoco tiene video, se muestra en una tarjeta.
+   - Debajo se ve la secuencia y la lista de videos guardados
+     (reproducir, descargar y borrar).
    ========================================================= */
 
-import { Avatar } from './avatar.js';
-import { createAvatar3D } from './avatar3d.js';
-import { SignPlayer } from './sign-player.js';
 import { textToSequence, LETTER_PREFIX } from './text-to-sign.js';
 
-const MODE_KEY = 'senas-conecta:mode';
+// Tiempo que se muestra la tarjeta de una letra sin video
+const CARD_MS = 900;
 
-export function initTextView({ library, videos }) {
-  const avatarCanvas = document.getElementById('avatar-canvas');
-  const caption = document.getElementById('avatar-caption');
+export function initTextView({ videos }) {
+  const videoEl = document.getElementById('sign-video');
+  const idlePanel = document.getElementById('player-idle');
+  const card = document.getElementById('sign-card');
+  const caption = document.getElementById('player-caption');
   const form = document.getElementById('translate-form');
   const textInput = document.getElementById('translate-input');
   const speedSelect = document.getElementById('speed-select');
@@ -28,34 +26,13 @@ export function initTextView({ library, videos }) {
   const sequenceList = document.getElementById('sequence-list');
   const libraryList = document.getElementById('library-list');
   const libraryCount = document.getElementById('library-count');
-  const exportButton = document.getElementById('export-button');
-  const importInput = document.getElementById('import-input');
-  const libraryStatus = document.getElementById('library-status');
-  const videoEl = document.getElementById('sign-video');
-  const modeSelect = document.getElementById('mode-select');
 
-  // Recordar si prefieres ver videos o el personaje
-  modeSelect.value = localStorage.getItem(MODE_KEY) ?? 'video';
-  modeSelect.addEventListener('change', () => localStorage.setItem(MODE_KEY, modeSelect.value));
+  /** Nombre para mostrar de una clave: "hola" o "Letra A". */
+  const displayName = (key) => (key.startsWith(LETTER_PREFIX)
+    ? `Letra ${key.slice(LETTER_PREFIX.length).toUpperCase()}`
+    : key);
 
-  // Personaje: primero intentamos el 3D. Si el celular no soporta 3D
-  // (WebGL) o no carga la librería, usamos el personaje 2D.
-  let avatar = null;
-  let player = null;
-  const ready = (async () => {
-    try {
-      avatar = await createAvatar3D(avatarCanvas);
-    } catch (error) {
-      console.warn('Personaje 3D no disponible, se usa el 2D:', error);
-      // Un canvas que ya intentó 3D no sirve para 2D: lo cambiamos por uno nuevo
-      const fresh = avatarCanvas.cloneNode();
-      avatarCanvas.replaceWith(fresh);
-      avatar = new Avatar(fresh);
-    }
-    player = new SignPlayer(avatar);
-  })();
-
-  // ---------- Traducir y reproducir ----------
+  // ---------- Secuencia ----------
 
   /** Muestra la secuencia como "fichas"; resalta la que se está reproduciendo. */
   function renderSequence(items) {
@@ -63,11 +40,11 @@ export function initTextView({ library, videos }) {
     for (const item of items) {
       const chip = document.createElement('li');
       chip.className = 'chip ' + (item.kind === 'sign' ? 'chip-sign' : 'chip-letter') +
-        (item.kind === 'letter' && !item.sign ? ' chip-missing' : '');
+        (item.video ? '' : ' chip-missing');
       chip.textContent = item.kind === 'letter' ? item.label.toUpperCase() : item.label;
-      chip.title = item.kind === 'sign' ? 'Seña grabada'
-        : item.sign ? `Letra grabada (deletreo de "${item.word}")`
-        : `Letra sin grabar (deletreo de "${item.word}")`;
+      chip.title = item.kind === 'sign' ? 'Palabra con video'
+        : item.video ? `Letra con video (deletreo de "${item.word}")`
+        : `Letra sin video (deletreo de "${item.word}")`;
       sequenceList.append(chip);
     }
   }
@@ -84,27 +61,10 @@ export function initTextView({ library, videos }) {
       : `${item.word}  ·  letra ${item.label.toUpperCase()}`;
   }
 
-  /** ¿Este elemento se muestra con su video? */
-  const usesVideo = (item) => Boolean(item.video) && (modeSelect.value === 'video' || !item.sign);
-
-  /**
-   * Agrupa la secuencia en tramos: cada video va solo; los elementos
-   * seguidos que hace el personaje van juntos (así pasa de uno a otro
-   * sin volver al reposo).
-   */
-  function splitIntoSegments(items) {
-    const segments = [];
-    items.forEach((item, index) => {
-      const last = segments.at(-1);
-      if (usesVideo(item)) segments.push({ video: item.video, start: index, items: [item] });
-      else if (last && !last.video) last.items.push(item);
-      else segments.push({ video: null, start: index, items: [item] });
-    });
-    return segments;
-  }
+  // ---------- Reproducción ----------
 
   let videoUrl = null;
-  function hideVideo() {
+  function clearVideo() {
     videoEl.pause();
     videoEl.hidden = true;
     videoEl.removeAttribute('src');
@@ -112,10 +72,22 @@ export function initTextView({ library, videos }) {
     videoUrl = null;
   }
 
+  /** Vuelve a la pantalla de espera con el logo. */
+  function showIdle() {
+    clearVideo();
+    card.hidden = true;
+    idlePanel.hidden = false;
+    highlight(-1);
+    stopButton.disabled = true;
+  }
+
+  let runCount = 0; // cada reproducción nueva (o "Detener") cancela la anterior
+  const isCurrent = (run) => run === runCount;
+
   /** Reproduce un video guardado y espera a que termine (o a que lo detengan). */
   async function playVideo(key, speed, run) {
     const blob = await videos.get(key);
-    if (!blob || run !== runCount) return run === runCount;
+    if (!blob || !isCurrent(run)) return;
     if (videoUrl) URL.revokeObjectURL(videoUrl);
     videoUrl = URL.createObjectURL(blob);
     videoEl.src = videoUrl;
@@ -123,46 +95,40 @@ export function initTextView({ library, videos }) {
     await new Promise((resolve) => {
       videoEl.onended = resolve;
       videoEl.onerror = resolve; // video dañado: seguimos con el siguiente
-      videoEl.onpause = () => { if (run !== runCount) resolve(); };
-      videoEl.play().then(() => { videoEl.playbackRate = speed; }).catch(resolve);
+      videoEl.onpause = () => { if (!isCurrent(run)) resolve(); };
       videoEl.playbackRate = speed;
+      videoEl.play().then(() => { videoEl.playbackRate = speed; }).catch(resolve);
     });
-    return run === runCount;
   }
 
-  let runCount = 0; // para saber si una reproducción fue reemplazada por otra
+  /** Muestra una tarjeta con el texto (letra sin video) durante un momento. */
+  async function showCard(text, speed, run) {
+    clearVideo();
+    card.textContent = text;
+    card.hidden = false;
+    await new Promise((r) => setTimeout(r, CARD_MS / speed));
+    if (isCurrent(run)) card.hidden = true;
+  }
+
   async function playItems(items) {
     const run = ++runCount;
-    player?.stop();
-    hideVideo();
-    await ready; // esperar a que el personaje esté listo
-    if (run !== runCount) return;
-    stopButton.disabled = false;
     const speed = Number(speedSelect.value);
+    idlePanel.hidden = true;
+    stopButton.disabled = false;
 
-    for (const segment of splitIntoSegments(items)) {
-      let ok;
-      if (segment.video) {
-        highlight(segment.start, items);
-        ok = await playVideo(segment.video, speed, run);
-      } else {
-        hideVideo();
-        ok = await player.play(segment.items, {
-          speed,
-          onItem: (i) => { if (i >= 0) highlight(segment.start + i, items); },
-        });
-      }
-      if (!ok || run !== runCount) return;
+    for (let i = 0; i < items.length; i++) {
+      if (!isCurrent(run)) return;
+      const item = items[i];
+      highlight(i, items);
+      if (item.video) await playVideo(item.video, speed, run);
+      else await showCard(item.label.toUpperCase(), speed, run);
     }
-    // Al terminar: se queda el personaje en reposo
-    hideVideo();
-    highlight(-1);
-    stopButton.disabled = true;
+    if (isCurrent(run)) showIdle();
   }
 
   form.addEventListener('submit', (event) => {
     event.preventDefault(); // evita que la página se recargue
-    const items = textToSequence(textInput.value, library, videos);
+    const items = textToSequence(textInput.value, videos);
     renderSequence(items);
     if (items.length === 0) {
       caption.textContent = 'Escribe algo para traducir.';
@@ -173,121 +139,87 @@ export function initTextView({ library, videos }) {
 
   stopButton.addEventListener('click', () => {
     runCount++; // cancela la reproducción en curso
-    player?.stop();
-    hideVideo();
-    highlight(-1);
-    stopButton.disabled = true;
+    showIdle();
   });
 
-  // ---------- Lista de señas guardadas ----------
+  // ---------- Lista de videos guardados ----------
 
-  /** Todas las señas: las que tienen movimiento y las que solo tienen video. */
-  function listEntries() {
-    const entries = library.list().map((e) => ({ ...e, video: videos.has(e.key) }));
-    const known = new Set(entries.map((e) => e.key));
-    for (const key of videos.keys) {
-      if (!known.has(key)) entries.push({ key, sign: null, source: 'local', video: true });
-    }
-    return entries.sort((a, b) => a.key.localeCompare(b.key, 'es'));
+  /** Descarga el video al celular (sirve para guardarlo o pasarlo a otro lado). */
+  async function download(key) {
+    const blob = await videos.get(key);
+    if (!blob) return;
+    const extension = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('quicktime') ? 'mov' : 'webm';
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${key.replace(':', '-').replace(/ /g, '-')}.${extension}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  function smallButton(text, label, onClick, extraClass = '') {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-small ' + extraClass;
+    button.textContent = text;
+    button.setAttribute('aria-label', label);
+    button.addEventListener('click', onClick);
+    return button;
   }
 
   function renderLibrary() {
-    const entries = listEntries();
-    const words = entries.filter((e) => !e.key.startsWith(LETTER_PREFIX)).length;
-    const letters = entries.length - words;
+    const keys = [...videos.keys].sort((a, b) => a.localeCompare(b, 'es'));
+    const letters = keys.filter((k) => k.startsWith(LETTER_PREFIX)).length;
+    const words = keys.length - letters;
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     libraryCount.textContent = `${plural(words, 'palabra', 'palabras')} · ${plural(letters, 'letra', 'letras')}`;
     libraryList.replaceChildren();
 
-    if (entries.length === 0) {
+    if (keys.length === 0) {
       const empty = document.createElement('li');
       empty.className = 'library-empty';
-      empty.textContent = 'Aún no hay señas. Grábalas en la pestaña "Cámara".';
+      empty.textContent = 'Aún no hay videos. Grábalos en la pestaña "Grabar señas".';
       libraryList.append(empty);
       return;
     }
 
-    for (const { key, sign, source, video } of entries) {
+    for (const key of keys) {
+      const name = displayName(key);
       const row = document.createElement('li');
       row.className = 'library-row';
 
-      const name = document.createElement('span');
-      name.className = 'library-name';
-      name.textContent = key.startsWith(LETTER_PREFIX)
-        ? `Letra ${key.slice(LETTER_PREFIX.length).toUpperCase()}`
-        : key;
+      const nameEl = document.createElement('span');
+      nameEl.className = 'library-name';
+      nameEl.textContent = name;
 
-      const meta = document.createElement('span');
-      meta.className = 'library-meta';
-      meta.textContent = [
-        video ? '🎥 video' : null,
-        sign ? `🧍 ${(sign.duration / 1000).toFixed(1)} s` : null,
-        source === 'local' ? 'grabada aquí' : 'incluida en la app',
-      ].filter(Boolean).join(' · ');
-
-      const playButton = document.createElement('button');
-      playButton.type = 'button';
-      playButton.className = 'btn btn-small';
-      playButton.textContent = '▶';
-      playButton.setAttribute('aria-label', `Reproducir ${name.textContent}`);
-      playButton.addEventListener('click', () => {
-        const items = [{ kind: 'sign', label: name.textContent, sign, video: video ? key : null }];
+      const play = smallButton('▶', `Reproducir ${name}`, () => {
+        const isLetter = key.startsWith(LETTER_PREFIX);
+        const label = isLetter ? key.slice(LETTER_PREFIX.length) : key;
+        const items = [isLetter
+          ? { kind: 'letter', label, word: label, video: key }
+          : { kind: 'sign', label, video: key }];
         renderSequence(items);
         playItems(items);
-        document.querySelector('.avatar-stage').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        document.querySelector('.player-stage').scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
+      const save = smallButton('⬇', `Descargar ${name}`, () => download(key));
+      const remove = smallButton('✕', `Borrar ${name}`, () => {
+        if (window.confirm(`¿Borrar el video de "${name}"? No se puede deshacer.`)) videos.remove(key);
+      }, 'btn-danger');
 
-      row.append(name, meta, playButton);
-
-      // Solo se pueden borrar las grabadas en este navegador
-      if (source === 'local' || video) {
-        const deleteButton = document.createElement('button');
-        deleteButton.type = 'button';
-        deleteButton.className = 'btn btn-small btn-danger';
-        deleteButton.textContent = '✕';
-        deleteButton.setAttribute('aria-label', `Borrar ${name.textContent}`);
-        deleteButton.addEventListener('click', () => {
-          if (window.confirm(`¿Borrar la seña "${name.textContent}" (video y movimiento)? No se puede deshacer.`)) {
-            if (source === 'local' && sign) library.remove(key);
-            videos.remove(key);
-          }
-        });
-        row.append(deleteButton);
-      }
+      row.append(nameEl, play, save, remove);
       libraryList.append(row);
     }
   }
 
-  library.addEventListener('change', renderLibrary);
   videos.addEventListener('change', renderLibrary);
   renderLibrary();
 
-  // ---------- Exportar / importar ----------
-
-  exportButton.addEventListener('click', () => {
-    // Crea un archivo en memoria y simula un clic para descargarlo
-    const blob = new Blob([library.exportJSON()], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'signs.json';
-    link.click();
-    URL.revokeObjectURL(url);
-    libraryStatus.textContent = 'Archivo "signs.json" descargado.';
-  });
-
-  importInput.addEventListener('change', async () => {
-    const file = importInput.files[0];
-    if (!file) return;
-    try {
-      const count = library.importJSON(await file.text());
-      libraryStatus.textContent = `✓ Se importaron ${count} señas.`;
-    } catch (error) {
-      libraryStatus.textContent = error.message;
-    }
-    importInput.value = ''; // permite volver a importar el mismo archivo
-  });
-
-  /** Llamar cuando la vista se vuelve visible (el canvas pudo cambiar de tamaño). */
-  return { onShow: () => avatar?.resize() };
+  /** Al salir de la pestaña se detiene lo que se esté reproduciendo. */
+  return {
+    pause: () => {
+      runCount++;
+      showIdle();
+    },
+  };
 }

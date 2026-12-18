@@ -3,8 +3,9 @@
 Aplicación web (en camino a ser PWA) para que dos personas se comuniquen por videollamada desde el celular, con traducción entre **lengua de señas colombiana (LSC)** y texto.
 
 > **Estado actual:**
-> - **Paso 1 — Cámara:** detecta en tiempo real **manos, cara y postura** con MediaPipe, dibuja los puntos sobre el video y muestra los FPS.
-> - **Paso 2 — Texto a señas:** escribes un texto y un **personaje 2D** lo dice en señas. Las señas se **graban con la cámara** (paso 1) y el personaje repite los movimientos.
+> - **Cámara:** detecta en tiempo real **manos, cara y postura** con MediaPipe, dibuja los puntos sobre el video y muestra los FPS. Es la base para reconocer lo que dice en señas la otra persona.
+> - **Grabar señas:** grabas con el celular el **video** de cada seña (o subes uno de la galería).
+> - **Texto a señas:** escribes un texto y se reproducen **los videos de las señas**, uno tras otro.
 >
 > Todavía **no** reconoce señas (señas → texto) ni hace videollamada.
 
@@ -14,26 +15,20 @@ Aplicación web (en camino a ser PWA) para que dos personas se comuniquen por vi
 
 ```
 lenguaje_señas/
-├── index.html            Página: pestañas "Cámara" y "Texto a señas"
+├── index.html            Página: pestañas "Cámara", "Grabar señas" y "Texto a señas"
 ├── css/
 │   └── styles.css        Estilos (primero para celular en vertical)
 ├── js/
-│   ├── main.js           Paso 1 (cámara, MediaPipe, dibujo, FPS) + pestañas; conecta todo
-│   ├── sign-format.js    Formato de una seña grabada y conversión al "espacio del personaje"
-│   ├── recorder.js       Grabador: cuenta regresiva, graba video + movimiento, subir video
-│   ├── video-store.js    Guarda los videos de las señas en el celular (IndexedDB)
-│   ├── sign-library.js   Biblioteca de señas (data/signs.json + las grabadas en el navegador)
-│   ├── text-to-sign.js   Convierte texto en una secuencia de señas / letras a deletrear
-│   ├── avatar3d.js       Personaje 3D (Three.js) con el logo de Mocawa en la camisa
-│   ├── avatar.js         Personaje 2D de respaldo (si el celular no soporta 3D) y utilidades
-│   ├── sign-player.js    Anima la secuencia en el personaje con transiciones suaves
-│   ├── sign-smoothing.js Quita el temblor de las grabaciones y rellena huecos cortos
-│   ├── basic-signs.js    Lista de señas básicas para grabar (palabras, alfabeto, números)
-│   └── text-view.js      Pantalla "Texto a señas": formulario, fichas y lista de señas
-├── data/
-│   └── signs.json        Señas incluidas con la app (empieza vacío)
+│   ├── main.js           Crea las piezas, las conecta y maneja las pestañas
+│   ├── camera.js         Encender/apagar la cámara y mensajes de error en español
+│   ├── detection.js      Pestaña "Cámara": MediaPipe (manos, cara, postura), dibujo y FPS
+│   ├── recorder.js       Pestaña "Grabar señas": graba o sube el video de cada seña
+│   ├── video-store.js    Guarda los videos en el celular (IndexedDB)
+│   ├── text-to-sign.js   Convierte texto en una secuencia de videos / letras a deletrear
+│   ├── text-view.js      Pestaña "Texto a señas": reproduce los videos y lista "Mis señas"
+│   └── basic-signs.js    Lista de señas básicas para grabar (palabras, alfabeto, números)
 ├── assets/
-│   └── mocawa-logo.png   Logo de Mocawa Resort que va en la camisa del personaje
+│   └── mocawa-logo.png   Logo de Mocawa Resort (pantalla de espera del reproductor)
 ├── .gitignore            Archivos que git no debe guardar
 └── README.md             Este documento
 ```
@@ -109,52 +104,53 @@ Primero deja corriendo el servidor local del paso 1 (puerto 8000). Luego, en **o
 
 ---
 
-## 3. Texto a señas (paso 2): cómo funciona
+## 3. Grabar señas y traducir texto: cómo funciona
 
 ### La idea
 
-En vez de dibujar a mano cada seña, **una persona que sepa LSC la hace frente a la cámara**: MediaPipe captura cómo se mueven sus manos, brazos y cara, y un **personaje 2D** repite esos movimientos. Para agregar una seña nueva basta con grabarla.
+Una persona que sepa LSC **graba un video corto de cada seña**. Al escribir un texto, la app busca el video de cada palabra y los reproduce uno tras otro.
 
 ```
-Grabar (pestaña Cámara)                    Reproducir (pestaña Texto a señas)
-cámara → MediaPipe → puntos → seña  ──→  texto → secuencia → personaje 2D animado
-                                ↓
-                       biblioteca de señas
+Grabar señas                           Texto a señas
+cámara → video de "hola" ──┐           "hola ana" → video "hola" → A → N → A
+                           ↓
+                 videos guardados en el celular
 ```
 
 ### Grabar una seña
 
-1. En la pestaña **Cámara**, toca **Iniciar cámara** y espera a ver los puntos.
-2. Aléjate hasta que se vean **tus hombros y tus manos**.
-3. En **Grabar una seña** elige **Palabra** o **Letra**, escribe cuál es (por ejemplo `hola` o `a`) y la duración.
-4. Toca **Grabar**: hay una cuenta regresiva de 3 segundos y luego graba. Haz la seña.
-5. Se guardan automáticamente **dos cosas**: el **video original** y el **movimiento** (los puntos) para el personaje 3D.
+1. En la pestaña **Grabar señas**, toca **Abrir cámara** (con **🔄 Cambiar cámara** eliges la frontal o la trasera).
+2. Elige **Palabra** o **Letra** y escribe cuál es (por ejemplo `hola` o `a`). También puedes tocar una ficha de la lista de señas básicas.
+3. Toca **● Grabar**: hay una cuenta regresiva de 3 segundos y luego graba.
+4. Haz la seña y toca **■ Detener** (se detiene sola a los 10 segundos).
 
-**Subir un video ya grabado:** escribe la palabra o letra y toca **📁 Subir un video ya grabado** para elegir un video de la galería (por ejemplo, grabado con la cámara normal del celular). De ese video se guarda solo el video, sin movimiento para el personaje. Recórtalo antes para que tenga solo la seña (máximo 80 MB).
+**Subir un video ya grabado:** escribe la palabra o letra y toca **📁 Subir un video ya grabado** para elegir uno de la galería (por ejemplo, grabado con la cámara normal del celular, que suele verse mejor). Recórtalo antes para que tenga solo la seña (máximo 80 MB).
 
-**Consejos para grabar bien:** celular apoyado o en trípode, encuadre de la cintura hacia arriba, buena luz de frente, fondo liso, y empezar y terminar con las manos abajo para que las señas encadenen bien.
+**Consejos para grabar bien:** celular apoyado o en trípode, encuadre de la cintura hacia arriba, buena luz de frente, fondo liso, y empezar y terminar con las manos abajo.
+
+La vista previa de la cámara frontal se ve como espejo, pero el **video guardado no**: se ve como te vería otra persona frente a ti.
 
 ### Traducir texto
 
 1. En **Texto a señas**, escribe la frase y toca **Traducir**.
-2. Cada palabra **con seña grabada** se reproduce (ficha morada). Con **Mostrar → Video original** se ven tus videos uno tras otro; con **Mostrar → Personaje 3D** la hace el personaje. Si una seña no tiene video la hace el personaje, y si solo tiene video se muestra el video.
-3. Las palabras **sin seña** se **deletrean** con el alfabeto manual (fichas grises). Si la letra tampoco está grabada, el personaje muestra la letra en una tarjeta (ficha punteada).
+2. Cada palabra **con video** se reproduce (ficha morada).
+3. Las palabras **sin video** se **deletrean** con el alfabeto manual: cada letra con su video (ficha clara). Si la letra tampoco tiene video, aparece en una tarjeta grande (ficha punteada).
 4. Se reconocen frases de hasta 3 palabras: si grabas `buenos dias`, tiene prioridad sobre `buenos` + `dias`.
 5. Mayúsculas, tildes y signos no importan (`¡Buenos DÍAS!` = `buenos dias`). La **ñ** sí se respeta.
+6. Con **Velocidad 0,5×** los videos van en cámara lenta.
 
-### Dónde se guardan las señas
+### Dónde se guardan los videos
 
-- Las que grabas quedan **solo en ese navegador y ese dispositivo**. Los movimientos van en `localStorage` (unos 70 KB por seña, caben unas 60–70) y los **videos en IndexedDB** (de 0,5 a 1 MB por seña; caben cientos).
-- Si cambia la dirección (por ejemplo, un enlace nuevo del túnel de Cloudflare), el navegador la trata como otra página y **no verá las señas guardadas en la anterior**.
-- Con **Exportar** descargas `signs.json` con los **movimientos** (los videos no se incluyen). Con **Importar** los cargas en otro dispositivo.
-- Para que **todos** los que usen la app tengan las señas: reemplaza `data/signs.json` del proyecto por el archivo exportado y haz commit.
+- Quedan **solo en ese navegador y ese celular**, en IndexedDB (la base de datos del navegador). Cada video pesa entre 0,5 y 1 MB, así que caben cientos.
+- Si cambia la dirección (por ejemplo, un enlace nuevo del túnel de Cloudflare), el navegador la trata como otra página y **no verá los videos guardados en la anterior**.
+- En **Mis señas**, con **⬇** descargas cada video a tu celular para guardarlo o pasarlo a otro lado.
+- Para que se vean en todos lados hará falta publicarlos en internet (por ejemplo, incluirlos en el proyecto y publicarlo en GitHub Pages).
 
 ### ⚠️ Limitaciones importantes
 
-- **La app no trae señas incluidas.** No inventé señas de LSC: deben grabarlas personas que conozcan la lengua y, en lo posible, validarlas con la comunidad sorda. El diccionario del **INSOR** es una buena referencia.
+- **La app no trae videos incluidos.** No inventé señas de LSC: deben grabarlas personas que conozcan la lengua y, en lo posible, validarlas con la comunidad sorda. El diccionario del **INSOR** es una buena referencia.
 - **La traducción es palabra por palabra.** La LSC tiene su propia gramática y su propio orden de palabras, que no son los del español. Esto es un punto de partida y no una traducción real.
-- El personaje refleja lo que capturó MediaPipe: si una mano se perdió más de medio segundo durante la grabación, el personaje mostrará esa mano relajada. Los cortes cortos se rellenan solos. Graba con buena luz y fondo despejado.
-- La seña se ve **sin espejo**, como si el personaje estuviera frente a ti: si se grabó con la mano derecha, en pantalla aparece al lado izquierdo.
+- Los videos muestran la cara de quien graba: si los publicas, asegúrate de tener su permiso.
 
 ---
 
@@ -171,14 +167,16 @@ cámara → MediaPipe → puntos → seña  ──→  texto → secuencia → p
 | Desactivar "Cara" o "Postura" | Desaparecen esos puntos y suben los FPS |
 | Negar el permiso de cámara | Mensaje en español explicando cómo activarlo |
 | Abrir por `http://192.168.x.x` en el celular | Mensaje "Se necesita una conexión segura (HTTPS)" |
-| Tocar "Grabar" sin haber iniciado la cámara | Mensaje "Primero toca Iniciar cámara…" |
-| Grabar la palabra `hola` | Cuenta 3-2-1, indicador rojo "Grabando" y luego "✓ Guardada" |
-| En "Texto a señas" escribir `hola` y Traducir | El personaje repite tu seña; ficha verde resaltada |
-| Escribir `hola ana` | `hola` en seña y luego A-N-A deletreado (tarjetas con la letra) |
-| Cambiar la velocidad a 0,5× | El personaje se mueve más lento |
-| Exportar y luego borrar e Importar | La seña vuelve a aparecer en "Mis señas" |
+| En "Grabar señas", tocar "Grabar" sin abrir la cámara | Mensaje "Primero toca Abrir cámara" |
+| Grabar la palabra `hola` | Cuenta 3-2-1, indicador "Grabando", luego "✓ Guardado" |
+| Tocar "🔄 Cambiar cámara" | Cambia entre frontal y trasera |
+| Subir un video de la galería para `gracias` | "✓ Guardado" y la ficha "gracias" queda con ✓ |
+| En "Texto a señas" escribir `hola` y Traducir | Se reproduce tu video; ficha morada resaltada |
+| Escribir `hola ana` | Video de `hola` y luego A-N-A deletreado (video o tarjeta) |
+| Cambiar la velocidad a 0,5× | Los videos van en cámara lenta |
+| Cambiar de pestaña mientras la cámara está prendida | La cámara se apaga y vuelve al regresar a "Cámara" |
 
-**¿Qué FPS son aceptables?** Para reconocer señas en pasos futuros, unos **15 FPS o más** es razonable. Si tu celular va lento, desactiva la cara o la postura y observa cuánto mejora. Al grabar, los tres detectores se encienden solos.
+**¿Qué FPS son aceptables?** Para reconocer señas en pasos futuros, unos **15 FPS o más** es razonable. Si tu celular va lento, desactiva la cara o la postura y observa cuánto mejora.
 
 ---
 
@@ -188,8 +186,7 @@ cámara → MediaPipe → puntos → seña  ──→  texto → secuencia → p
 - **Permiso negado por error**: en Chrome Android toca el candado junto a la dirección → *Permisos* → *Cámara* → *Permitir*. En iPhone: *Ajustes → Safari → Cámara*.
 - **"La cámara está ocupada"**: cierra otras apps que usen la cámara (WhatsApp, Meet, Zoom).
 - **Puntos desalineados con el video**: recarga la página; suele pasar al girar el celular durante la carga.
-- **"No se vio bien tu cuerpo durante la grabación"**: aléjate de la cámara para que se vean los hombros.
-- **Las señas grabadas no aparecen en el celular**: se guardan por dispositivo y por dirección web. Cada túnel de Cloudflare tiene una dirección nueva, así que las señas grabadas con un túnel no aparecen en el siguiente. Exporta antes de cerrar el túnel.
+- **Los videos grabados no aparecen**: se guardan por celular y por dirección web. Cada túnel de Cloudflare tiene una dirección nueva, así que los videos grabados con un túnel no aparecen en el siguiente. Descárgalos con ⬇ antes de cerrar el túnel.
 
 ---
 
@@ -201,9 +198,8 @@ cámara → MediaPipe → puntos → seña  ──→  texto → secuencia → p
 - **GPU primero, CPU de respaldo**.
 - **Video 640×480** y modelos livianos: suficiente precisión y mucho más rápido.
 - **Vista en espejo** solo con CSS; los datos detectados se guardan sin espejo.
-- **Señas como datos y no como imágenes**: cada seña se guarda como puntos (15 cuadros por segundo, en formato compacto de números enteros) en un "espacio del personaje", donde el centro es el punto medio de los hombros y la unidad es el ancho de hombros. Así no importa si quien grabó estaba cerca o lejos de la cámara.
-- **Personaje 3D con Three.js** (cargado desde CDN, versión fija 0.187.0): cuerpo hecho con formas simples (torso girado, tubos y esferas), sin modelos para descargar. La profundidad del codo y la mano sale del largo de cada hueso, y desde la versión 2 del formato las señas guardan también la profundidad real (z) del cuerpo y los dedos. Si el celular no soporta 3D (WebGL), se usa automáticamente el personaje 2D. Colores en `COLORS` de `js/avatar3d.js`.
-- **Transiciones suaves**: entre cuadros y entre señas se mezclan las posiciones para que el personaje no salte.
+- **Señas como videos** grabados con `MediaRecorder` (mp4 en iPhone, webm en Android), en 720p y sin sonido, guardados en IndexedDB porque `localStorage` solo admite unos 5 MB.
+- **Una sola cámara a la vez**: al salir de una pestaña se apaga su cámara, para ahorrar batería y evitar choques entre "Cámara" y "Grabar señas".
 
 ---
 

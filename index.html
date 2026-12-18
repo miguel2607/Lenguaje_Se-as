@@ -16,12 +16,14 @@
       <button class="tab active" type="button" role="tab" aria-selected="true"
               aria-controls="camera-view" data-view="camera-view">Cámara</button>
       <button class="tab" type="button" role="tab" aria-selected="false"
+              aria-controls="record-view" data-view="record-view">Grabar señas</button>
+      <button class="tab" type="button" role="tab" aria-selected="false"
               aria-controls="text-view" data-view="text-view">Texto a señas</button>
     </nav>
   </header>
 
   <main class="app-main">
-    <!-- ============ VISTA: CÁMARA Y DETECCIÓN (paso 1) ============ -->
+        <!-- ============ VISTA: CÁMARA — DETECCIÓN DE SEÑAS (MediaPipe) ============ -->
     <section id="camera-view" class="view" role="tabpanel">
       <!-- Contenedor del video: el canvas va encima del video, del mismo tamaño -->
       <div class="stage">
@@ -35,10 +37,7 @@
         <!-- Indicador de rendimiento: cuadros por segundo (FPS) -->
         <div id="fps-badge" class="fps-badge" hidden>-- FPS</div>
 
-        <!-- Cuenta regresiva / indicador "Grabando" (paso 2) -->
-        <div id="record-overlay" class="record-overlay" aria-live="assertive" hidden></div>
-
-        <!-- Pantalla inicial con el botón para pedir permiso de cámara -->
+                <!-- Pantalla inicial con el botón para pedir permiso de cámara -->
         <div id="start-panel" class="panel">
           <p>Para detectar tus manos, cara y postura necesitamos usar la cámara.
              El video <strong>no sale de tu celular</strong>: todo se procesa aquí mismo.</p>
@@ -66,12 +65,42 @@
         <label><input type="checkbox" id="toggle-face" checked> Cara</label>
         <label><input type="checkbox" id="toggle-pose" checked> Postura</label>
       </fieldset>
+    </section>
 
-      <!-- Grabar una seña para que el personaje la aprenda (paso 2) -->
+    <!-- ============ VISTA: GRABAR SEÑAS EN VIDEO ============ -->
+    <section id="record-view" class="view" role="tabpanel" hidden>
+      <div class="stage">
+        <!--
+          playsinline: en iPhone evita que el video se abra en pantalla completa.
+          muted + autoplay: los navegadores solo reproducen solos los videos sin sonido.
+        -->
+        <video id="rec-camera-video" playsinline muted autoplay></video>
+
+        <!-- Cuenta regresiva / indicador "Grabando" -->
+        <div id="record-overlay" class="record-overlay" aria-live="assertive" hidden></div>
+
+        <!-- Cambiar entre cámara frontal y trasera -->
+        <button id="switch-camera" class="btn btn-small stage-button" type="button" hidden>🔄 Cambiar cámara</button>
+
+        <!-- Pantalla inicial con el botón para pedir permiso de cámara -->
+        <div id="rec-start-panel" class="panel">
+          <p>Graba aquí el video de cada seña. Los videos se guardan
+             <strong>en este celular</strong>.</p>
+          <button id="rec-start-button" class="btn btn-primary" type="button">Abrir cámara</button>
+        </div>
+
+        <!-- Mensaje de error (se llena desde JavaScript) -->
+        <div id="rec-error-panel" class="panel panel-error" role="alert" hidden>
+          <h2 id="rec-error-title">Algo salió mal</h2>
+          <p id="rec-error-message"></p>
+          <button id="rec-retry-button" class="btn" type="button">Intentar de nuevo</button>
+        </div>
+      </div>
+
       <section class="card" aria-labelledby="record-title">
         <h2 id="record-title">Grabar una seña</h2>
-        <p class="hint">Haz la seña frente a la cámara con hombros y manos visibles.
-          Se guarda el video y el movimiento. Empieza y termina con las manos abajo.</p>
+        <p class="hint">Celular quieto, de la cintura hacia arriba y con buena luz.
+          Empieza y termina con las manos abajo.</p>
         <div class="record-controls">
           <select id="record-type" aria-label="Tipo de seña">
             <option value="word">Palabra</option>
@@ -79,12 +108,7 @@
           </select>
           <input id="record-label" type="text" maxlength="40" autocomplete="off"
                  placeholder="Ej: hola, gracias, buenos días" aria-label="Palabra o letra a grabar">
-          <select id="record-duration" aria-label="Duración de la grabación">
-            <option value="1.5">1,5 s</option>
-            <option value="2.5" selected>2,5 s</option>
-            <option value="4">4 s</option>
-          </select>
-          <button id="record-button" class="btn btn-record" type="button">Grabar</button>
+          <button id="record-button" class="btn btn-record" type="button">● Grabar</button>
         </div>
         <label class="btn btn-small upload-button">📁 Subir un video ya grabado
           <input id="upload-input" type="file" accept="video/*" hidden>
@@ -95,7 +119,7 @@
         <details class="basics" open>
           <summary>Señas básicas para empezar <span id="basic-progress" class="basics-progress"></span></summary>
           <p class="hint">Toca una ficha para prepararla y luego toca "Grabar".
-            Las marcadas con ✓ ya están grabadas (tócalas para grabarlas de nuevo).</p>
+            Las marcadas con ✓ ya tienen video (tócalas para grabarlas de nuevo).</p>
           <h3 class="basics-title">Palabras</h3>
           <ul id="basic-words" class="sequence"></ul>
           <h3 class="basics-title">Alfabeto y números</h3>
@@ -104,14 +128,19 @@
       </section>
     </section>
 
-    <!-- ============ VISTA: TEXTO A SEÑAS (paso 2) ============ -->
+    <!-- ============ VISTA: TEXTO A SEÑAS ============ -->
     <section id="text-view" class="view" role="tabpanel" hidden>
-      <!-- El personaje 2D se dibuja en este canvas -->
-      <div class="avatar-stage">
-        <canvas id="avatar-canvas" aria-label="Personaje que hace las señas"></canvas>
-        <!-- Aquí se reproducen los videos originales de las señas -->
+      <div class="player-stage">
+        <!-- Aquí se reproducen los videos de las señas, uno tras otro -->
         <video id="sign-video" class="sign-video" playsinline muted hidden></video>
-        <p id="avatar-caption" class="avatar-caption" aria-live="polite"></p>
+        <!-- Pantalla de espera con el logo -->
+        <div id="player-idle" class="player-idle">
+          <img src="assets/mocawa-logo.png" alt="Mocawa Resort">
+          <p>Escribe abajo lo que quieres decir</p>
+        </div>
+        <!-- Tarjeta con la letra o palabra que no tiene video -->
+        <div id="sign-card" class="sign-card" hidden></div>
+        <p id="player-caption" class="player-caption" aria-live="polite"></p>
       </div>
 
       <form id="translate-form" class="translate-form">
@@ -129,16 +158,10 @@
             <option value="1.5">1,5×</option>
           </select>
         </label>
-        <label>Mostrar
-          <select id="mode-select">
-            <option value="video" selected>Video original</option>
-            <option value="avatar">Personaje 3D</option>
-          </select>
-        </label>
         <button id="stop-button" class="btn btn-small" type="button" disabled>■ Detener</button>
       </div>
 
-      <!-- Secuencia: verde = seña grabada; gris = deletreo; punteado = letra sin grabar -->
+      <!-- Secuencia: morado = palabra con video; claro = letra; punteado = sin video -->
       <ul id="sequence-list" class="sequence" aria-label="Secuencia de señas"></ul>
 
       <section class="card" aria-labelledby="library-title">
@@ -147,19 +170,11 @@
           <span id="library-count" class="hint"></span>
         </div>
         <ul id="library-list" class="library"></ul>
-        <div class="library-actions">
-          <button id="export-button" class="btn btn-small" type="button">Exportar</button>
-          <label class="btn btn-small">Importar
-            <input id="import-input" type="file" accept=".json,application/json" hidden>
-          </label>
-        </div>
-        <p class="hint">"Exportar" guarda solo los movimientos; los videos quedan en este celular.</p>
-        <p id="library-status" class="hint" aria-live="polite"></p>
+        <p class="hint">Con ⬇ descargas el video a tu celular.</p>
       </section>
     </section>
   </main>
 
-  <!-- type="module" permite usar "import" para cargar MediaPipe desde el CDN -->
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
