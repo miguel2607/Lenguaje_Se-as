@@ -19,7 +19,7 @@
 
 html, body {
   margin: 0;
-  height: 100%;
+  min-height: 100%;
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -62,7 +62,8 @@ body {
 /* ---------- Escenario: video + canvas superpuesto ---------- */
 .stage {
   position: relative;
-  flex: 1;
+  /* Alto fijo relativo a la pantalla: el resto de la vista se desplaza abajo */
+  height: min(62vh, 135vw);
   min-height: 300px;
   background: #000;
   border-radius: var(--radius);
@@ -164,12 +165,161 @@ body {
 .toggles label { display: flex; align-items: center; gap: 6px; }
 .toggles input { width: 20px; height: 20px; accent-color: var(--primary); }
 
+/* =========================================================
+   Paso 2: pestañas, grabador y texto a señas
+   ========================================================= */
+
+/* ---------- Pestañas ---------- */
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface);
+}
+.tab {
+  flex: 1;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  padding: 10px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  min-height: 44px;
+}
+.tab.active { background: var(--primary); color: #052e16; }
+
+/* ---------- Tarjetas ---------- */
+.card {
+  padding: 14px;
+  border: 1px solid #334155;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.card h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.card-header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.hint { margin: 0 0 10px; color: var(--muted); font-size: 0.88rem; }
+
+/* Campos de texto y listas desplegables */
+input[type="text"], select {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 10px 12px;
+  min-height: 44px;
+  min-width: 0;
+}
+input[type="text"]:focus, select:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* ---------- Grabador ---------- */
+.record-controls {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+}
+.record-controls #record-label { grid-column: 2; }
+.btn-record { background: var(--danger); border-color: var(--danger); color: #fff; }
+.record-status { margin: 10px 0 0; min-height: 1.4em; font-size: 0.9rem; color: var(--muted); }
+.record-status.error { color: #fca5a5; }
+.record-status.success { color: #86efac; }
+
+.record-overlay {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+.record-overlay[hidden] { display: none; }
+.record-overlay.countdown { top: 50%; transform: translate(-50%, -50%); font-size: 6rem; }
+.record-overlay.recording {
+  top: 10px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--danger);
+  font-size: 0.95rem;
+  text-shadow: none;
+}
+
+/* ---------- Personaje ---------- */
+.avatar-stage {
+  position: relative;
+  height: min(52vh, 120vw);
+  min-height: 280px;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+#avatar-canvas { display: block; width: 100%; height: 100%; }
+.avatar-caption {
+  position: absolute;
+  left: 0; right: 0; bottom: 10px;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: 90%;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.8);
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-align: center;
+}
+.avatar-caption:empty { display: none; }
+
+.translate-form { display: flex; gap: 8px; }
+.translate-form input { flex: 1; }
+
+.player-controls { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.player-controls label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+
+.btn-small { padding: 6px 14px; min-height: 38px; font-size: 0.9rem; }
+.btn-danger { color: #fca5a5; }
+
+/* ---------- Secuencia de fichas ---------- */
+.sequence { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  border: 2px solid transparent;
+}
+.chip-sign { background: #14532d; color: #bbf7d0; }
+.chip-letter { background: #334155; color: #e2e8f0; }
+.chip-missing { background: transparent; border: 2px dashed #64748b; color: var(--muted); }
+.chip.active { border-color: #facc15; border-style: solid; }
+
+/* ---------- Biblioteca ---------- */
+.library { margin: 0 0 10px; padding: 0; list-style: none; max-height: 40vh; overflow-y: auto; }
+.library-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid #334155;
+}
+.library-name { font-weight: 600; overflow-wrap: anywhere; }
+.library-meta { color: var(--muted); font-size: 0.8rem; }
+.library-empty { color: var(--muted); padding: 8px 0; }
+.library-actions { display: flex; gap: 8px; }
+
 /* ---------- Pantallas grandes (tablet / computadora) ---------- */
 @media (min-width: 768px) {
-  .app-main {
+  .app-main,
+  .app-header {
     width: 100%;
     max-width: 720px;
     margin: 0 auto;
   }
-  .stage { aspect-ratio: 4 / 3; flex: none; }
+  .stage { aspect-ratio: 4 / 3; height: auto; }
+  .record-controls { grid-template-columns: auto 1fr auto auto; }
+  .record-controls #record-label { grid-column: auto; }
 }

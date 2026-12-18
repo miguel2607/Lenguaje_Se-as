@@ -11,11 +11,18 @@
 <body>
   <header class="app-header">
     <h1>Señas Conecta</h1>
+    <!-- Pestañas para cambiar entre las dos vistas -->
+    <nav class="tabs" role="tablist">
+      <button class="tab active" type="button" role="tab" aria-selected="true"
+              aria-controls="camera-view" data-view="camera-view">Cámara</button>
+      <button class="tab" type="button" role="tab" aria-selected="false"
+              aria-controls="text-view" data-view="text-view">Texto a señas</button>
+    </nav>
   </header>
 
   <main class="app-main">
     <!-- ============ VISTA: CÁMARA Y DETECCIÓN (paso 1) ============ -->
-    <section id="camera-view" class="view">
+    <section id="camera-view" class="view" role="tabpanel">
       <!-- Contenedor del video: el canvas va encima del video, del mismo tamaño -->
       <div class="stage">
         <!--
@@ -27,6 +34,9 @@
 
         <!-- Indicador de rendimiento: cuadros por segundo (FPS) -->
         <div id="fps-badge" class="fps-badge" hidden>-- FPS</div>
+
+        <!-- Cuenta regresiva / indicador "Grabando" (paso 2) -->
+        <div id="record-overlay" class="record-overlay" aria-live="assertive" hidden></div>
 
         <!-- Pantalla inicial con el botón para pedir permiso de cámara -->
         <div id="start-panel" class="panel">
@@ -56,6 +66,73 @@
         <label><input type="checkbox" id="toggle-face" checked> Cara</label>
         <label><input type="checkbox" id="toggle-pose" checked> Postura</label>
       </fieldset>
+
+      <!-- Grabar una seña para que el personaje la aprenda (paso 2) -->
+      <section class="card" aria-labelledby="record-title">
+        <h2 id="record-title">Grabar una seña</h2>
+        <p class="hint">Haz la seña frente a la cámara con hombros y manos visibles.
+          El personaje la repetirá igual.</p>
+        <div class="record-controls">
+          <select id="record-type" aria-label="Tipo de seña">
+            <option value="word">Palabra</option>
+            <option value="letter">Letra</option>
+          </select>
+          <input id="record-label" type="text" maxlength="40" autocomplete="off"
+                 placeholder="Ej: hola, gracias, buenos días" aria-label="Palabra o letra a grabar">
+          <select id="record-duration" aria-label="Duración de la grabación">
+            <option value="1.5">1,5 s</option>
+            <option value="2.5" selected>2,5 s</option>
+            <option value="4">4 s</option>
+          </select>
+          <button id="record-button" class="btn btn-record" type="button">Grabar</button>
+        </div>
+        <p id="record-status" class="record-status" aria-live="polite"></p>
+      </section>
+    </section>
+
+    <!-- ============ VISTA: TEXTO A SEÑAS (paso 2) ============ -->
+    <section id="text-view" class="view" role="tabpanel" hidden>
+      <!-- El personaje 2D se dibuja en este canvas -->
+      <div class="avatar-stage">
+        <canvas id="avatar-canvas" aria-label="Personaje que hace las señas"></canvas>
+        <p id="avatar-caption" class="avatar-caption" aria-live="polite"></p>
+      </div>
+
+      <form id="translate-form" class="translate-form">
+        <input id="translate-input" type="text" autocomplete="off" enterkeyhint="send"
+               placeholder="Escribe lo que quieres decir…" aria-label="Texto a traducir">
+        <button class="btn btn-primary" type="submit">Traducir</button>
+      </form>
+
+      <div class="player-controls">
+        <label>Velocidad
+          <select id="speed-select">
+            <option value="0.5">0,5×</option>
+            <option value="0.75">0,75×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.5">1,5×</option>
+          </select>
+        </label>
+        <button id="stop-button" class="btn btn-small" type="button" disabled>■ Detener</button>
+      </div>
+
+      <!-- Secuencia: verde = seña grabada; gris = deletreo; punteado = letra sin grabar -->
+      <ul id="sequence-list" class="sequence" aria-label="Secuencia de señas"></ul>
+
+      <section class="card" aria-labelledby="library-title">
+        <div class="card-header">
+          <h2 id="library-title">Mis señas</h2>
+          <span id="library-count" class="hint"></span>
+        </div>
+        <ul id="library-list" class="library"></ul>
+        <div class="library-actions">
+          <button id="export-button" class="btn btn-small" type="button">Exportar</button>
+          <label class="btn btn-small">Importar
+            <input id="import-input" type="file" accept=".json,application/json" hidden>
+          </label>
+        </div>
+        <p id="library-status" class="hint" aria-live="polite"></p>
+      </section>
     </section>
   </main>
 

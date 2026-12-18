@@ -1,13 +1,22 @@
 /* =========================================================
-   Señas Conecta — Paso 1: cámara + detección con MediaPipe
+   Señas Conecta — archivo principal
 
-   Flujo general:
+   Paso 1: cámara + detección con MediaPipe
    1. El usuario toca "Iniciar cámara".
    2. Comprobamos que el navegador soporte la cámara (y HTTPS).
    3. Pedimos permiso y encendemos la cámara frontal.
    4. Descargamos MediaPipe y sus 3 modelos (manos, cara, postura).
    5. En cada cuadro del video: detectamos, dibujamos y medimos FPS.
+
+   Paso 2: texto a señas (el código está en otros archivos)
+   - recorder.js:  graba señas usando la detección de este archivo
+   - text-view.js: vista donde escribes y el personaje hace las señas
+   Este archivo además maneja las pestañas y conecta todo.
    ========================================================= */
+
+import { SignLibrary } from './sign-library.js';
+import { initRecorder } from './recorder.js';
+import { initTextView } from './text-view.js';
 
 // ---------- Configuración ----------
 
@@ -224,6 +233,8 @@ function detectionLoop() {
     lastVideoTime = video.currentTime;
     resizeCanvasToVideo();
     runDetectors(performance.now());
+    // Si se está grabando una seña, el grabador guarda este cuadro
+    recorder.handleFrame(latestResults, video.videoWidth / video.videoHeight);
     drawResults();
     updateFps();
   }
@@ -341,7 +352,7 @@ async function startApp() {
 
     showPanel(null); // ocultar todos los paneles
     fpsBadge.hidden = false;
-    if (!animationId) detectionLoop();
+    resumeDetection();
   } catch (error) {
     showError(error);
   }
@@ -350,12 +361,60 @@ async function startApp() {
 startButton.addEventListener('click', startApp);
 retryButton.addEventListener('click', startApp);
 
-// Si el usuario cambia de app o de pestaña, pausamos para ahorrar batería
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && animationId) {
+// ---------- Pausar / reanudar la detección ----------
+// La detección gasta batería, así que solo corre cuando la vista de
+// cámara está visible y la app está en primer plano.
+
+const cameraView = document.getElementById('camera-view');
+
+function pauseDetection() {
+  if (animationId) {
     cancelAnimationFrame(animationId);
     animationId = null;
-  } else if (!document.hidden && detectors.hands && stream && !animationId) {
-    detectionLoop();
   }
+}
+
+function resumeDetection() {
+  const ready = detectors.hands && stream;
+  if (ready && !animationId && !document.hidden && !cameraView.hidden) detectionLoop();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pauseDetection();
+  else resumeDetection();
 });
+
+// =========================================================
+// 5. Paso 2: biblioteca de señas, grabador, texto a señas y pestañas
+// =========================================================
+
+const library = new SignLibrary();
+
+const recorder = initRecorder({
+  library,
+  isCameraReady: () => Boolean(stream && detectors.hands && animationId),
+  // Para grabar necesitamos los tres detectores encendidos
+  enableAllDetectors: () => {
+    for (const toggle of Object.values(toggles)) toggle.checked = true;
+  },
+});
+
+const textView = initTextView({ library });
+library.load();
+
+for (const tab of document.querySelectorAll('.tab')) {
+  tab.addEventListener('click', () => {
+    for (const other of document.querySelectorAll('.tab')) {
+      const isActive = other === tab;
+      other.classList.toggle('active', isActive);
+      other.setAttribute('aria-selected', String(isActive));
+      document.getElementById(other.dataset.view).hidden = !isActive;
+    }
+    if (cameraView.hidden) {
+      pauseDetection();
+    } else {
+      resumeDetection();
+    }
+    if (tab.dataset.view === 'text-view') textView.onShow();
+  });
+}

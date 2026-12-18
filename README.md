@@ -2,8 +2,11 @@
 
 Aplicación web (en camino a ser PWA) para que dos personas se comuniquen por videollamada desde el celular, con traducción entre **lengua de señas colombiana (LSC)** y texto.
 
-> **Estado actual — Paso 1:** abre la cámara y detecta en tiempo real **manos, cara y postura** con MediaPipe, dibujando los puntos sobre el video y mostrando los FPS.
-> Todavía **no** reconoce señas, ni hace videollamada, ni traduce texto a señas.
+> **Estado actual:**
+> - **Paso 1 — Cámara:** detecta en tiempo real **manos, cara y postura** con MediaPipe, dibuja los puntos sobre el video y muestra los FPS.
+> - **Paso 2 — Texto a señas:** escribes un texto y un **personaje 2D** lo dice en señas. Las señas se **graban con la cámara** (paso 1) y el personaje repite los movimientos.
+>
+> Todavía **no** reconoce señas (señas → texto) ni hace videollamada.
 
 ---
 
@@ -11,13 +14,22 @@ Aplicación web (en camino a ser PWA) para que dos personas se comuniquen por vi
 
 ```
 lenguaje_señas/
-├── index.html       Página principal: video, canvas, paneles y botones
+├── index.html            Página: pestañas "Cámara" y "Texto a señas"
 ├── css/
-│   └── styles.css   Estilos (primero para celular en vertical)
+│   └── styles.css        Estilos (primero para celular en vertical)
 ├── js/
-│   └── main.js      Cámara, carga de MediaPipe, detección, dibujo y FPS
-├── .gitignore       Archivos que git no debe guardar
-└── README.md        Este documento
+│   ├── main.js           Paso 1 (cámara, MediaPipe, dibujo, FPS) + pestañas; conecta todo
+│   ├── sign-format.js    Formato de una seña grabada y conversión al "espacio del personaje"
+│   ├── recorder.js       Grabador: cuenta regresiva, captura cuadros, guarda la seña
+│   ├── sign-library.js   Biblioteca de señas (data/signs.json + las grabadas en el navegador)
+│   ├── text-to-sign.js   Convierte texto en una secuencia de señas / letras a deletrear
+│   ├── avatar.js         Dibuja el personaje 2D a partir de un cuadro de seña
+│   ├── sign-player.js    Anima la secuencia en el personaje con transiciones suaves
+│   └── text-view.js      Pantalla "Texto a señas": formulario, fichas y lista de señas
+├── data/
+│   └── signs.json        Señas incluidas con la app (empieza vacío)
+├── .gitignore            Archivos que git no debe guardar
+└── README.md             Este documento
 ```
 
 No hay que instalar librerías: MediaPipe se descarga desde un CDN (jsDelivr) cuando abres la página. Por eso **necesitas internet** al menos la primera vez.
@@ -91,7 +103,51 @@ Primero deja corriendo el servidor local del paso 1 (puerto 8000). Luego, en **o
 
 ---
 
-## 3. Qué verificar (lista de pruebas)
+## 3. Texto a señas (paso 2): cómo funciona
+
+### La idea
+
+En vez de dibujar a mano cada seña, **una persona que sepa LSC la hace frente a la cámara**: MediaPipe captura cómo se mueven sus manos, brazos y cara, y un **personaje 2D** repite esos movimientos. Para agregar una seña nueva basta con grabarla.
+
+```
+Grabar (pestaña Cámara)                    Reproducir (pestaña Texto a señas)
+cámara → MediaPipe → puntos → seña  ──→  texto → secuencia → personaje 2D animado
+                                ↓
+                       biblioteca de señas
+```
+
+### Grabar una seña
+
+1. En la pestaña **Cámara**, toca **Iniciar cámara** y espera a ver los puntos.
+2. Aléjate hasta que se vean **tus hombros y tus manos**.
+3. En **Grabar una seña** elige **Palabra** o **Letra**, escribe cuál es (por ejemplo `hola` o `a`) y la duración.
+4. Toca **Grabar**: hay una cuenta regresiva de 3 segundos y luego graba. Haz la seña.
+5. Se guarda automáticamente. Se recortan solos los momentos sin manos al inicio y al final.
+
+### Traducir texto
+
+1. En **Texto a señas**, escribe la frase y toca **Traducir**.
+2. Cada palabra **con seña grabada** se reproduce (ficha verde).
+3. Las palabras **sin seña** se **deletrean** con el alfabeto manual (fichas grises). Si la letra tampoco está grabada, el personaje muestra la letra en una tarjeta (ficha punteada).
+4. Se reconocen frases de hasta 3 palabras: si grabas `buenos dias`, tiene prioridad sobre `buenos` + `dias`.
+5. Mayúsculas, tildes y signos no importan (`¡Buenos DÍAS!` = `buenos dias`). La **ñ** sí se respeta.
+
+### Dónde se guardan las señas
+
+- Las que grabas quedan **solo en ese navegador y ese dispositivo** (`localStorage`). Una seña de 2,5 s ocupa unos 70 KB y el navegador guarda unos 5 MB, así que caben **aproximadamente 60–70 señas**. Para guardar más hará falta pasar a IndexedDB en un paso futuro.
+- Con **Exportar** descargas `signs.json` con todas tus señas. Con **Importar** las cargas en otro dispositivo.
+- Para que **todos** los que usen la app tengan las señas: reemplaza `data/signs.json` del proyecto por el archivo exportado y haz commit.
+
+### ⚠️ Limitaciones importantes
+
+- **La app no trae señas incluidas.** No inventé señas de LSC: deben grabarlas personas que conozcan la lengua y, en lo posible, validarlas con la comunidad sorda. El diccionario del **INSOR** es una buena referencia.
+- **La traducción es palabra por palabra.** La LSC tiene su propia gramática y su propio orden de palabras, que no son los del español. Esto es un punto de partida y no una traducción real.
+- El personaje refleja lo que capturó MediaPipe: si una mano se perdió durante la grabación, el personaje mostrará un puño en esa mano. Graba con buena luz y fondo despejado.
+- La seña se ve **sin espejo**, como si el personaje estuviera frente a ti: si se grabó con la mano derecha, en pantalla aparece al lado izquierdo.
+
+---
+
+## 4. Qué verificar (lista de pruebas)
 
 | Prueba | Resultado esperado |
 |---|---|
@@ -104,21 +160,29 @@ Primero deja corriendo el servidor local del paso 1 (puerto 8000). Luego, en **o
 | Desactivar "Cara" o "Postura" | Desaparecen esos puntos y suben los FPS |
 | Negar el permiso de cámara | Mensaje en español explicando cómo activarlo |
 | Abrir por `http://192.168.x.x` en el celular | Mensaje "Se necesita una conexión segura (HTTPS)" |
+| Tocar "Grabar" sin haber iniciado la cámara | Mensaje "Primero toca Iniciar cámara…" |
+| Grabar la palabra `hola` | Cuenta 3-2-1, indicador rojo "Grabando" y luego "✓ Guardada" |
+| En "Texto a señas" escribir `hola` y Traducir | El personaje repite tu seña; ficha verde resaltada |
+| Escribir `hola ana` | `hola` en seña y luego A-N-A deletreado (tarjetas con la letra) |
+| Cambiar la velocidad a 0,5× | El personaje se mueve más lento |
+| Exportar y luego borrar e Importar | La seña vuelve a aparecer en "Mis señas" |
 
-**¿Qué FPS son aceptables?** Para reconocer señas en pasos futuros, unos **15 FPS o más** es razonable. Si tu celular va lento, desactiva la cara o la postura y observa cuánto mejora.
+**¿Qué FPS son aceptables?** Para reconocer señas en pasos futuros, unos **15 FPS o más** es razonable. Si tu celular va lento, desactiva la cara o la postura y observa cuánto mejora. Al grabar, los tres detectores se encienden solos.
 
 ---
 
-## 4. Problemas comunes
+## 5. Problemas comunes
 
 - **"No se pudo cargar la detección"**: no hay internet o el CDN está bloqueado (algunas redes de universidades o empresas lo hacen). Prueba con otra red o con datos móviles.
 - **Permiso negado por error**: en Chrome Android toca el candado junto a la dirección → *Permisos* → *Cámara* → *Permitir*. En iPhone: *Ajustes → Safari → Cámara*.
 - **"La cámara está ocupada"**: cierra otras apps que usen la cámara (WhatsApp, Meet, Zoom).
 - **Puntos desalineados con el video**: recarga la página; suele pasar al girar el celular durante la carga.
+- **"No se vio bien tu cuerpo durante la grabación"**: aléjate de la cámara para que se vean los hombros.
+- **Las señas grabadas no aparecen en el celular**: se guardan por dispositivo y por dirección web. Cada túnel de Cloudflare tiene una dirección nueva, así que las señas grabadas con un túnel no aparecen en el siguiente. Exporta antes de cerrar el túnel.
 
 ---
 
-## 5. Decisiones técnicas (resumen)
+## 6. Decisiones técnicas (resumen)
 
 - **HTML, CSS y JavaScript sin frameworks ni bundlers**, para que sea fácil de entender.
 - **MediaPipe Tasks Vision 1.4.0** con versión fija desde jsDelivr.
@@ -126,3 +190,16 @@ Primero deja corriendo el servidor local del paso 1 (puerto 8000). Luego, en **o
 - **GPU primero, CPU de respaldo**.
 - **Video 640×480** y modelos livianos: suficiente precisión y mucho más rápido.
 - **Vista en espejo** solo con CSS; los datos detectados se guardan sin espejo.
+- **Señas como datos y no como imágenes**: cada seña se guarda como puntos (15 cuadros por segundo, en formato compacto de números enteros) en un "espacio del personaje", donde el centro es el punto medio de los hombros y la unidad es el ancho de hombros. Así no importa si quien grabó estaba cerca o lejos de la cámara.
+- **Personaje dibujado con código (Canvas 2D)**: no hay que dibujar ni descargar imágenes. Para cambiar su aspecto, edita los colores de `PALETTE` en `js/avatar.js`.
+- **Transiciones suaves**: entre cuadros y entre señas se mezclan las posiciones para que el personaje no salte.
+
+---
+
+## 7. Git
+
+El repositorio tiene configurado el remoto `origin` (GitHub). Para subir los cambios:
+
+```powershell
+git push -u origin main
+```
