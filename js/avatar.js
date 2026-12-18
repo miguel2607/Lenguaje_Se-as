@@ -13,19 +13,21 @@
 
 import { POSE, POSE_POINT_COUNT } from './sign-format.js';
 
-// Colores del personaje
+// Colores del personaje: camisa con los colores de Mocawa Resort
+// (morado ciruela con cuello dorado), igual que el resto de la app.
 const PALETTE = {
-  background: ['#e0f2fe', '#f0f9ff'],
+  background: ['#f3e8f1', '#faf7fb'],
   skin: '#f2b48c',
   skinShadow: '#c98a63',
   hair: '#3b2416',
-  shirt: '#2563eb',
-  shirtShadow: '#1d4ed8',
+  shirt: '#7b3f6e',       // morado Mocawa
+  shirtShadow: '#5e2f54', // morado más oscuro (interior del cuello)
+  shirtTrim: '#f5b305',   // dorado Mocawa (borde del cuello)
   eyeWhite: '#ffffff',
   pupil: '#1f2937',
   lips: '#c8645a',
   mouthInside: '#5b1d1d',
-  cardBg: '#0f172a',
+  cardBg: '#7b3f6e',
   cardText: '#f8fafc',
 };
 
@@ -37,11 +39,11 @@ const PALM = [0, 1, 5, 9, 13, 17];
 
 function makeIdlePose() {
   // Arreglo de 25 puntos; los que no usamos quedan en la nariz
-  const pose = Array.from({ length: POSE_POINT_COUNT }, () => [0, -0.95]);
+  const pose = Array.from({ length: POSE_POINT_COUNT }, () => [0, -0.75]);
   const set = (i, x, y) => { pose[i] = [x, y]; };
   // En la imagen, el hombro izquierdo de la persona queda a la DERECHA (x positiva)
-  set(POSE.NOSE, 0, -0.95);
-  set(POSE.LEFT_EAR, 0.2, -1.0); set(POSE.RIGHT_EAR, -0.2, -1.0);
+  set(POSE.NOSE, 0, -0.75);
+  set(POSE.LEFT_EAR, 0.2, -0.8); set(POSE.RIGHT_EAR, -0.2, -0.8);
   set(POSE.LEFT_SHOULDER, 0.5, 0); set(POSE.RIGHT_SHOULDER, -0.5, 0);
   set(POSE.LEFT_ELBOW, 0.62, 0.72); set(POSE.RIGHT_ELBOW, -0.62, 0.72);
   set(POSE.LEFT_WRIST, 0.58, 1.38); set(POSE.RIGHT_WRIST, -0.58, 1.38);
@@ -235,11 +237,14 @@ export class Avatar {
     ctx.fill();
     ctx.stroke();
 
-    // Cuello de la camiseta
+    // Cuello de la camiseta (interior oscuro con borde dorado)
     ctx.fillStyle = PALETTE.shirtShadow;
+    ctx.strokeStyle = PALETTE.shirtTrim;
+    ctx.lineWidth = Math.max(2, S * 0.035);
     ctx.beginPath();
     ctx.ellipse(neckBase[0], neckBase[1] - S * 0.06, S * 0.13, S * 0.07, 0, 0, Math.PI);
     ctx.fill();
+    ctx.stroke();
   }
 
   drawHead(face, pose, nose, S) {

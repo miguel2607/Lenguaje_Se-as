@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <!-- viewport: hace que la página use el ancho real del celular y no se vea "miniatura" -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f172a">
+  <meta name="theme-color" content="#7b3f6e">
   <title>Señas Conecta</title>
   <link rel="stylesheet" href="css/styles.css">
 </head>
@@ -87,6 +87,17 @@
           <button id="record-button" class="btn btn-record" type="button">Grabar</button>
         </div>
         <p id="record-status" class="record-status" aria-live="polite"></p>
+
+        <!-- Lista guiada de señas básicas (se llena desde recorder.js) -->
+        <details class="basics" open>
+          <summary>Señas básicas para empezar <span id="basic-progress" class="basics-progress"></span></summary>
+          <p class="hint">Toca una ficha para prepararla y luego toca "Grabar".
+            Las marcadas con ✓ ya están grabadas (tócalas para grabarlas de nuevo).</p>
+          <h3 class="basics-title">Palabras</h3>
+          <ul id="basic-words" class="sequence"></ul>
+          <h3 class="basics-title">Alfabeto y números</h3>
+          <ul id="basic-letters" class="sequence"></ul>
+        </details>
       </section>
     </section>
 

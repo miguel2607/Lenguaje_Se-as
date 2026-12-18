@@ -13,6 +13,7 @@
 import { buildSign, captureFrame } from './sign-format.js';
 import { makeSignKey } from './sign-library.js';
 import { normalizeText } from './text-to-sign.js';
+import { BASIC_WORDS, BASIC_LETTERS } from './basic-signs.js';
 
 const COUNTDOWN_SECONDS = 3;
 const VALID_LETTERS = /^([a-zñ0-9]|ch|ll|rr)$/;
@@ -122,6 +123,49 @@ export function initRecorder({ library, isCameraReady, enableAllDetectors }) {
       setStatus(error.message, 'error');
     }
   }
+
+  // ---------- Lista guiada de señas básicas ----------
+
+  const wordsList = document.getElementById('basic-words');
+  const lettersList = document.getElementById('basic-letters');
+  const progress = document.getElementById('basic-progress');
+
+  /** Prepara el grabador con una palabra o letra de la lista. */
+  function prepare(text, isLetter) {
+    if (state !== 'idle') return;
+    typeSelect.value = isLetter ? 'letter' : 'word';
+    typeSelect.dispatchEvent(new Event('change'));
+    labelInput.value = text;
+    setStatus(`Listo para grabar "${isLetter ? text.toUpperCase() : text}". Toca "Grabar".`);
+    recordButton.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function renderChips(list, items, isLetter) {
+    let done = 0;
+    list.replaceChildren();
+    for (const text of items) {
+      const recorded = Boolean(library.get(makeSignKey(text, isLetter)));
+      if (recorded) done++;
+      const li = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'chip chip-button ' + (recorded ? 'chip-sign' : 'chip-missing');
+      button.textContent = (recorded ? '✓ ' : '') + (isLetter ? text.toUpperCase() : text);
+      button.addEventListener('click', () => prepare(text, isLetter));
+      li.append(button);
+      list.append(li);
+    }
+    return done;
+  }
+
+  function renderBasics() {
+    const done = renderChips(wordsList, BASIC_WORDS, false) +
+      renderChips(lettersList, BASIC_LETTERS, true);
+    progress.textContent = `${done} / ${BASIC_WORDS.length + BASIC_LETTERS.length}`;
+  }
+
+  library.addEventListener('change', renderBasics);
+  renderBasics();
 
   recordButton.addEventListener('click', startRecording);
   labelInput.addEventListener('keydown', (event) => {
