@@ -1,0 +1,175 @@
+/* =========================================================
+   Señas Conecta — estilos
+   Enfoque "mobile first": primero se diseña para celular en
+   vertical y luego se ajusta para pantallas más grandes.
+   ========================================================= */
+
+/* Variables de color reutilizables */
+:root {
+  --bg: #0f172a;          /* fondo oscuro: hace resaltar el video */
+  --surface: #1e293b;     /* tarjetas y paneles */
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --primary: #22c55e;     /* verde: botón principal */
+  --danger: #ef4444;
+  --radius: 14px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  /* Respeta la "muesca" y la barra inferior de los celulares modernos */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+           env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.app-header {
+  padding: 10px 16px;
+  text-align: center;
+}
+.app-header h1 { margin: 0; font-size: 1.2rem; }
+
+.app-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 12px 12px;
+  gap: 12px;
+}
+
+.view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+.view[hidden] { display: none; }
+
+/* ---------- Escenario: video + canvas superpuesto ---------- */
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 300px;
+  background: #000;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+/* El video y el canvas ocupan exactamente el mismo espacio.
+   object-fit: cover recorta igual a los dos, así los puntos
+   quedan alineados con el video. */
+#camera-video,
+#overlay-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Efecto espejo: como cuando te miras en un espejo */
+  transform: scaleX(-1);
+}
+
+/* Indicador de FPS en la esquina superior */
+.fps-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+}
+.fps-badge.good { color: #4ade80; }   /* 20 FPS o más */
+.fps-badge.ok   { color: #facc15; }   /* entre 12 y 20 */
+.fps-badge.bad  { color: #f87171; }   /* menos de 12 */
+
+/* ---------- Paneles sobre el video (inicio, carga, error) ---------- */
+.panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  text-align: center;
+  background: rgba(15, 23, 42, 0.92);
+}
+.panel[hidden] { display: none; }
+.panel p { margin: 0; max-width: 34ch; color: var(--muted); }
+.panel h2 { margin: 0; font-size: 1.2rem; }
+.panel-error h2 { color: var(--danger); }
+
+/* ---------- Botones ---------- */
+.btn {
+  appearance: none;
+  border: 1px solid #334155;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  padding: 12px 20px;
+  border-radius: 999px;
+  cursor: pointer;
+  min-height: 44px; /* tamaño mínimo cómodo para tocar con el dedo */
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #052e16;
+}
+
+/* Animación de carga */
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #334155;
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- Interruptores de detectores ---------- */
+.toggles {
+  display: flex;
+  justify-content: space-around;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid #334155;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.toggles legend { padding: 0 6px; color: var(--muted); font-size: 0.85rem; }
+.toggles label { display: flex; align-items: center; gap: 6px; }
+.toggles input { width: 20px; height: 20px; accent-color: var(--primary); }
+
+/* ---------- Pantallas grandes (tablet / computadora) ---------- */
+@media (min-width: 768px) {
+  .app-main {
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+  }
+  .stage { aspect-ratio: 4 / 3; flex: none; }
+}

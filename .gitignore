@@ -1,0 +1,14 @@
+# Archivos que crea el sistema operativo (no son parte del proyecto)
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Carpetas de editores
+.vscode/
+.idea/
+
+# Dependencias de Node (por si algún día se instalan)
+node_modules/
+
+# Configuración local del asistente
+.claude/
