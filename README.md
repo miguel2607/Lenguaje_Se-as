@@ -3,11 +3,11 @@
 Aplicación web (en camino a ser PWA) para que dos personas se comuniquen por videollamada desde el celular, con traducción entre **lengua de señas colombiana (LSC)** y texto.
 
 > **Estado actual:**
-> - **Cámara:** detecta **manos, cara y postura** con MediaPipe y **reconoce las señas que le enseñaste**, escribiéndolas como texto (señas → texto).
+> - **Cámara:** detecta **manos, cara y postura** con MediaPipe y **reconoce señas**, escribiéndolas como texto (señas → texto), con un **modelo de IA** que se entrena con ejemplos de varias personas.
 > - **Grabar señas:** grabas con el celular el **video** de cada seña (o subes uno de la galería).
 > - **Texto a señas:** escribes un texto y se reproducen **los videos de las señas**, uno tras otro.
 >
-> Todavía **no** hace videollamada. El reconocimiento es una primera versión: aprende de tus ejemplos (ver sección 4).
+> Todavía **no** hace videollamada. El reconocimiento depende de los datos: **no trae señas aprendidas**, hay que enseñárselas (ver sección 4).
 
 ---
 
@@ -25,13 +25,16 @@ lenguaje_señas/
 │   ├── sign-features.js  Convierte los puntos de cada cuadro en rasgos comparables
 │   ├── sign-recognizer.js Corta cada seña (manos arriba/abajo) y la compara con ejemplos (DTW)
 │   ├── recognition-view.js Pantalla para enseñarle señas y ver el texto reconocido
-│   ├── example-store.js  Guarda los ejemplos de señas (IndexedDB)
+│   ├── example-store.js  Guarda los ejemplos de señas (IndexedDB), con exportar/importar
+│   ├── sign-model.js     Modelo de IA (TensorFlow.js): entrenar, guardar, descargar y reconocer
 │   ├── db.js             Base de datos del navegador (videos y ejemplos)
 │   ├── recorder.js       Pestaña "Grabar señas": graba o sube el video de cada seña
 │   ├── video-store.js    Guarda los videos en el celular (IndexedDB)
 │   ├── text-to-sign.js   Convierte texto en una secuencia de videos / letras a deletrear
 │   ├── text-view.js      Pestaña "Texto a señas": reproduce los videos y lista "Mis señas"
 │   └── basic-signs.js    Lista de señas básicas para grabar (palabras, alfabeto, números)
+├── model/
+│   └── LEEME.md          Aquí va el modelo de IA descargado, para que todos lo usen
 ├── assets/
 │   └── mocawa-logo.png   Logo de Mocawa Resort (pantalla de espera del reproductor)
 ├── .gitignore            Archivos que git no debe guardar
@@ -163,35 +166,50 @@ La vista previa de la cámara frontal se ve como espejo, pero el **video guardad
 
 ### La idea
 
-La app no "sabe" LSC de fábrica: **aprende de ejemplos** que tú le das. Haces cada seña unas 5 veces y, cuando reconoce, compara lo que ves con esos ejemplos.
+La app no "sabe" LSC de fábrica: **aprende de ejemplos**. Hay dos formas de reconocer, y la app usa la mejor disponible:
+
+| Forma | Cuándo se usa | Para qué sirve |
+|---|---|---|
+| **Comparación con ejemplos** | Mientras no haya modelo entrenado | Pruebas rápidas: funciona con 5 ejemplos, pero sobre todo con la persona que los grabó |
+| **Modelo de IA** (TensorFlow.js) | Cuando entrenas uno, o si hay uno en la carpeta `model/` | Lo de verdad: aprende de **varias personas** y reconoce a personas nuevas |
 
 ```
-Enseñar:   cámara → puntos (MediaPipe) → rasgos → ejemplo guardado ("hola" ×5)
-Reconocer: cámara → puntos → rasgos → ¿a qué ejemplo se parece? → "hola" → texto
+Enseñar:   cámara → puntos (MediaPipe) → rasgos → ejemplo guardado ("hola", persona "Ana")
+Entrenar:  ejemplos de varias personas → modelo de IA
+Reconocer: cámara → puntos → rasgos → modelo → "hola" → texto
 ```
 
-1. **Rasgos:** de cada cuadro se toma, para cada mano, **dónde está** (respecto a tus hombros, en "anchos de hombro") y **su forma** (cada dedo respecto a la muñeca, en "tamaños de mano"). Así no importa si estás cerca o lejos de la cámara.
+1. **Rasgos:** de cada cuadro se toman las **manos** (dónde están respecto a los hombros y la forma de los dedos), los **brazos** (codos y muñecas) y la **cara** (cejas, ojos y boca, porque en LSC la expresión también comunica). Todo se mide respecto al cuerpo, así no importa si estás cerca o lejos de la cámara.
 2. **Cortar la seña:** una seña empieza cuando **subes las manos** y termina cuando las **bajas** (o las sacas del cuadro). Por eso **entre seña y seña hay que bajar las manos**.
-3. **Comparar:** cada seña se resume en 24 cuadros y se compara con los ejemplos usando **DTW** (Dynamic Time Warping), que tolera que la hagas un poco más rápido o más lento.
-4. **Decidir:** gana la seña con el ejemplo más parecido. Si ninguna se parece lo suficiente, dice "No reconocí esa seña"; si dos se parecen casi igual, pregunta cuál era.
-5. Las **letras seguidas se juntan**: H, O, L, A → `HOLA`.
+3. **Reconocer:** el modelo da la probabilidad de cada seña. Si la más probable no llega al 60 %, dice "No reconocí esa seña"; si dos están muy cerca, pregunta cuál era.
+4. Las **letras seguidas se juntan**: H, O, L, A → `HOLA`.
 
-### Cómo usarlo
+### El modelo de IA
 
-1. En **Cámara**, toca **Iniciar cámara** y espera a que carguen los detectores. Que se vean tus hombros y tus manos.
-2. En **Enseñarle señas**, escribe la palabra (o elige Letra), toca **● Enseñar** y haz la seña **5 veces**, bajando las manos después de cada una. Toca **■ Terminar**.
-3. Repite con otras señas.
-4. En **Lo que dices en señas**, toca **▶ Reconocer** y haz las señas: el texto aparece arriba.
+Una red neuronal pequeña: dos capas **Conv1D** (aprenden movimientos cortos a lo largo de la seña), un promedio en el tiempo y dos capas **Dense** que deciden qué seña es. Cada seña entra como 32 cuadros × 181 números.
 
-Si un ejemplo quedó mal, usa **↶ Borrar último**. Con **Exportar / Importar** guardas una copia de los ejemplos o los pasas a otro celular (importante porque cada enlace del túnel es otra "página" y no ve los datos anteriores).
+- **Se entrena dentro de la app**, en el navegador: no hay que instalar Python ni nada. Es más rápido en una computadora.
+- Durante el entrenamiento ve los ejemplos con **pequeñas variaciones** (más rápido o lento, algo corridos, con temblor) para que no se los aprenda de memoria.
+- **Prueba honesta:** si hay 3 o más personas, guarda a una aparte y mide cuánto acierta con ella, que el modelo nunca vio. Ese porcentaje aparece en pantalla.
+- Se guarda en el dispositivo. Con **⬇ Descargar** obtienes 2 archivos; si los pones en `model/` y publicas la app, **todos** usan ese modelo.
+
+### Cómo recolectar datos y entrenar
+
+1. En **Cámara**, toca **Iniciar cámara**. Que se vean tus hombros, tus manos y tu cara.
+2. En **Enseñarle señas**, escribe tu nombre en **Persona**, la palabra (o elige Letra), toca **● Enseñar** y haz la seña **varias veces** bajando las manos después de cada una. Toca **■ Terminar**.
+3. Cada persona hace lo mismo en su celular y toca **Exportar**. Tú juntas los archivos con **Importar** en un solo dispositivo (mejor una computadora).
+4. En **Modelo de IA**, toca **🧠 Entrenar modelo**. Al terminar verás qué porcentaje acierta.
+5. En **Lo que dices en señas**, toca **▶ Reconocer**.
+
+**¿Cuántos datos?** Mínimo 5 ejemplos de 2 señas para que deje entrenar. Para que funcione bien con personas nuevas: **unas 20 repeticiones por seña, de 5 a 10 personas distintas** (idealmente personas sordas que usen LSC). Más personas importa más que más repeticiones de la misma.
 
 ### Limitaciones (importante)
 
-- Funciona mejor con **la misma persona** que grabó los ejemplos y con **pocas señas** (decenas, no cientos). Para que funcione con cualquier persona hacen falta ejemplos de muchas personas.
+- **No trae señas aprendidas**: el resultado depende de los datos que recolectes. Sin datos de varias personas, no reconocerá bien a gente nueva.
 - Necesita **bajar las manos entre señas**. No reconoce deletreo rápido continuo ni frases sin pausas.
-- Por ahora usa **solo las manos** (posición y forma). Las expresiones de la cara, que en LSC también comunican, todavía no se usan.
-- Señas muy parecidas (misma forma de mano en el mismo lugar) se pueden confundir: enséñale más ejemplos de ambas.
+- Señas muy parecidas se pueden confundir: dale más ejemplos de ambas.
 - Es una **traducción palabra por palabra**, sin la gramática de la LSC.
+- Probado con movimientos **simulados** (reconoció a una persona simulada que no vio); falta medirlo con datos reales.
 
 ---
 
@@ -221,6 +239,9 @@ Si un ejemplo quedó mal, usa **↶ Borrar último**. Con **Exportar / Importar*
 | Enseñar 2–3 señas distintas y luego "▶ Reconocer" | Al hacer cada seña aparece escrita en "Lo que dices" |
 | Hacer una seña que no le enseñaste | "No reconocí esa seña" |
 | Enseñar letras A, N y hacer A-N-A | Aparece `ANA` junto |
+| Con 2+ señas de 5+ ejemplos, "🧠 Entrenar modelo" | Barra de progreso y luego "✓ Modelo listo: acierta el X %" |
+| Tras entrenar, "▶ Reconocer" | Debajo dice "Usando: modelo de IA" |
+| "⬇ Descargar" el modelo | Se descargan `modelo-senas.json` y `modelo-senas.weights.bin` |
 
 **¿Qué FPS son aceptables?** Para reconocer señas en pasos futuros, unos **15 FPS o más** es razonable. Si tu celular va lento, desactiva la cara o la postura y observa cuánto mejora.
 
@@ -245,7 +266,8 @@ Si un ejemplo quedó mal, usa **↶ Borrar último**. Con **Exportar / Importar*
 - **Video 640×480** y modelos livianos: suficiente precisión y mucho más rápido.
 - **Vista en espejo** solo con CSS; los datos detectados se guardan sin espejo.
 - **Señas como videos** grabados con `MediaRecorder` (mp4 en iPhone, webm en Android), en 720p y sin sonido, guardados en IndexedDB porque `localStorage` solo admite unos 5 MB.
-- **Reconocimiento con "vecino más cercano" + DTW** en vez de una red neuronal: aprende al instante con pocos ejemplos, no necesita entrenar en una computadora ni librerías extra, y cada comparación tarda unos milisegundos. Si más adelante hay muchos ejemplos de muchas personas, se puede pasar a un modelo entrenado (por ejemplo, con TensorFlow.js).
+- **Dos motores de reconocimiento**: comparación con ejemplos (vecino más cercano + DTW) mientras no hay modelo, y un **modelo de IA con TensorFlow.js 4.22.0** (cargado desde CDN solo cuando se usa). Se entrena en el navegador para no depender de Python: los mismos rasgos se calculan igual al entrenar y al reconocer, sin riesgo de que no coincidan.
+- **Puntos de MediaPipe en vez de video** para el modelo: hacen falta muchos menos datos y el modelo es pequeño (corre en el celular, sin internet y sin enviar video).
 - **Una sola cámara a la vez**: al salir de una pestaña se apaga su cámara, para ahorrar batería y evitar choques entre "Cámara" y "Grabar señas".
 
 ---

@@ -322,10 +322,9 @@ export function initDetection() {
     onFrame: (fn) => frameListeners.push(fn),
     /** ¿Están la cámara y MediaPipe funcionando? */
     isRunning: () => Boolean(animationId && stream),
-    /** El reconocimiento necesita manos y postura encendidas. */
-    enableHandsAndPose: () => {
-      toggles.hands.checked = true;
-      toggles.pose.checked = true;
+    /** El reconocimiento necesita los tres detectores encendidos. */
+    enableAllDetectors: () => {
+      for (const toggle of Object.values(toggles)) toggle.checked = true;
     },
   };
 }

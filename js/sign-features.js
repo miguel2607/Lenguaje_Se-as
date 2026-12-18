@@ -11,6 +11,10 @@
    Así cada cuadro se convierte en lo que sí importa para una seña:
    - Para cada mano: si está, DÓNDE está (respecto al cuerpo) y su
      FORMA (posición de cada dedo).
+   - Para el modelo de IA, además: brazos (codos, muñecas) y algunos
+     puntos de la cara (cejas, ojos, boca), porque en LSC la expresión
+     también comunica. Todo eso va en "vec", una lista fija de números
+     (MODEL_FEATURES por cuadro).
    ========================================================= */
 
 // Índices de MediaPipe Pose
@@ -29,6 +33,25 @@ const PALM_POINTS = [5, 9, 17];
 export const REST_LINE = 1.7;
 
 const SIDES = ['Left', 'Right'];
+
+// ---------- Datos para el modelo de IA ----------
+
+// Puntos del cuerpo: nariz, hombros, codos y muñecas
+const POSE_POINTS = [0, 11, 12, 13, 14, 15, 16];
+// Puntos de la cara (malla de MediaPipe): cejas, ojos y boca
+const FACE_POINTS = [
+  70, 105, 107, 300, 334, 336,          // cejas
+  33, 133, 159, 145, 263, 362, 386, 374, // ojos (esquinas, arriba, abajo)
+  61, 291, 0, 17, 13, 14,               // boca (esquinas, labios)
+];
+const FACE_CENTER = 1;                   // punta de la nariz
+const FACE_EDGES = [234, 454];           // bordes de la cara (para su ancho)
+
+const HAND_VALUES = 1 + 2 + 20 * 3;      // ¿está? + posición + forma
+/** Cuántos números describe cada cuadro para el modelo. */
+export const MODEL_FEATURES = 2 * HAND_VALUES + POSE_POINTS.length * 2 + 1 + FACE_POINTS.length * 2;
+/** Cuántos cuadros tiene cada seña para el modelo. */
+export const MODEL_FRAMES = 32;
 
 /**
  * Crea un extractor de rasgos. Recuerda la última posición de los
@@ -53,7 +76,7 @@ export function createFeatureExtractor() {
         reference = { cx: ((l.x + r.x) / 2) * aspect, cy: (l.y + r.y) / 2, size };
       }
     }
-    if (!reference) return { hands: { Left: null, Right: null }, active: false };
+    if (!reference) return { hands: { Left: null, Right: null }, active: false, vec: null };
 
     // Ordenar las manos por lado. Si MediaPipe dice el mismo lado para
     // las dos (pasa a veces), se decide por su posición en la imagen.
@@ -92,8 +115,56 @@ export function createFeatureExtractor() {
       hands[side] = { pos, shape };
       if (pos[1] < REST_LINE) active = true; // mano levantada = está señando
     }
-    return { hands, active };
+    return { hands, active, vec: modelVector(hands, results, aspect, reference) };
   };
+}
+
+/** Lista fija de números de un cuadro para el modelo (ceros donde falta algo). */
+function modelVector(hands, results, aspect, reference) {
+  const vec = new Float32Array(MODEL_FEATURES);
+  let k = 0;
+  for (const side of SIDES) {
+    const hand = hands[side];
+    if (hand) {
+      vec[k] = 1;
+      vec.set(hand.pos, k + 1);
+      vec.set(hand.shape, k + 3);
+    }
+    k += HAND_VALUES;
+  }
+  const pose = results.pose;
+  for (const i of POSE_POINTS) {
+    const p = pose?.[i];
+    if (p) {
+      vec[k] = (p.x * aspect - reference.cx) / reference.size;
+      vec[k + 1] = (p.y - reference.cy) / reference.size;
+    }
+    k += 2;
+  }
+  const face = results.face;
+  if (face?.length > 454) {
+    const center = face[FACE_CENTER];
+    const [a, b] = FACE_EDGES.map((i) => face[i]);
+    const width = Math.hypot((a.x - b.x) * aspect, a.y - b.y) || 1e-3;
+    vec[k] = 1;
+    FACE_POINTS.forEach((i, j) => {
+      vec[k + 1 + j * 2] = ((face[i].x - center.x) * aspect) / width;
+      vec[k + 2 + j * 2] = (face[i].y - center.y) / width;
+    });
+  }
+  return vec;
+}
+
+/** Datos de una seña para el modelo: MODEL_FRAMES cuadros seguidos en una sola lista. */
+export function toModelInput(frames) {
+  const data = new Float32Array(MODEL_FRAMES * MODEL_FEATURES);
+  const withVec = frames.filter((f) => f.vec);
+  if (withVec.length === 0) return data;
+  for (let i = 0; i < MODEL_FRAMES; i++) {
+    const index = Math.round((i / (MODEL_FRAMES - 1)) * (withVec.length - 1));
+    data.set(withVec[index].vec, i * MODEL_FEATURES);
+  }
+  return data;
 }
 
 /** Elige N cuadros repartidos a lo largo de la seña (para comparar señas de distinta duración). */

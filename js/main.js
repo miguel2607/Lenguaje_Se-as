@@ -17,17 +17,20 @@ import { VideoStore } from './video-store.js';
 import { initDetection } from './detection.js';
 import { ExampleStore } from './example-store.js';
 import { initRecognitionView } from './recognition-view.js';
+import { SignModel } from './sign-model.js';
 import { initRecorder } from './recorder.js';
 import { initTextView } from './text-view.js';
 
 const videos = new VideoStore();
 const examples = new ExampleStore();
+const signModel = new SignModel();
 const detection = initDetection();
-const recognition = initRecognitionView({ detection, examples });
+const recognition = initRecognitionView({ detection, examples, signModel });
 const recorder = initRecorder({ videos });
 const textView = initTextView({ videos });
 videos.load();
 examples.load();
+signModel.load();
 
 // ---------- Pestañas ----------
 

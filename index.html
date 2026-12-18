@@ -76,6 +76,7 @@
         </div>
         <p id="transcript" class="transcript" aria-live="polite"></p>
         <p id="recognize-status" class="record-status" aria-live="polite"></p>
+        <p id="engine-info" class="hint"></p>
         <div class="row-actions">
           <button id="recognize-button" class="btn btn-primary" type="button">▶ Reconocer</button>
           <button id="clear-transcript" class="btn btn-small" type="button">Borrar texto</button>
@@ -87,6 +88,10 @@
         <h2 id="teach-title">Enseñarle señas</h2>
         <p class="hint">Haz cada seña <strong>unas 5 veces</strong>. Sube las manos para empezar
           y bájalas al terminar cada una. Así sabe dónde empieza y termina.</p>
+        <label class="person-field">Persona
+          <input id="teach-person" type="text" maxlength="30" autocomplete="off"
+                 placeholder="Tu nombre o apodo" aria-label="Persona que hace las señas">
+        </label>
         <div class="record-controls">
           <select id="teach-type" aria-label="Tipo de seña">
             <option value="word">Palabra</option>
@@ -104,6 +109,21 @@
           <label class="btn btn-small">Importar
             <input id="import-examples" type="file" accept=".json,application/json" hidden>
           </label>
+        </div>
+      </section>
+
+      <!-- Modelo de IA: aprende de los ejemplos de varias personas -->
+      <section class="card" aria-labelledby="model-title">
+        <h2 id="model-title">Modelo de IA</h2>
+        <p class="hint">Junta ejemplos de <strong>varias personas</strong> (cada una exporta sus
+          ejemplos y tú los importas aquí) y entrena. Mejor hacerlo en una computadora.</p>
+        <p id="model-info" class="model-info"></p>
+        <progress id="train-progress" class="train-progress" max="1" value="0" hidden></progress>
+        <p id="train-status" class="record-status" aria-live="polite"></p>
+        <div class="row-actions">
+          <button id="train-button" class="btn btn-primary" type="button">🧠 Entrenar modelo</button>
+          <button id="download-model" class="btn btn-small" type="button">⬇ Descargar</button>
+          <button id="delete-model" class="btn btn-small btn-danger" type="button">✕ Borrar</button>
         </div>
       </section>
     </section>

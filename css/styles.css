@@ -369,6 +369,7 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--brand); outlin
 .player-controls label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 
 .btn-small { padding: 6px 14px; min-height: 38px; font-size: 0.9rem; }
+label.btn { display: inline-flex; align-items: center; justify-content: center; }
 .btn-danger { color: var(--pink); }
 
 /* ---------- Secuencia de fichas ---------- */
@@ -438,6 +439,11 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--brand); outlin
 }
 .sign-badge[hidden] { display: none; }
 .learned-row { grid-template-columns: 1fr auto auto; }
+.person-field { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--muted); font-weight: 600; }
+.person-field input { flex: 1; }
+.model-info { margin: 0 0 8px; font-weight: 600; color: var(--brand-dark); }
+.train-progress { width: 100%; height: 10px; accent-color: var(--brand); }
+.train-progress[hidden] { display: none; }
 .count-low { color: var(--pink); font-weight: 700; }
 
 /* ---------- Pantallas grandes (tablet / computadora) ---------- */

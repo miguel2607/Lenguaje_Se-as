@@ -61,13 +61,13 @@ export class Segmenter {
         this.recording = true;
         this.startTime = time;
         this.lastActiveTime = time;
-        this.frames = [{ time, hands: features.hands }];
+        this.frames = [{ time, hands: features.hands, vec: features.vec }];
         return { event: 'start' };
       }
       return null;
     }
 
-    this.frames.push({ time, hands: features.hands });
+    this.frames.push({ time, hands: features.hands, vec: features.vec });
     if (features.active) this.lastActiveTime = time;
     const restedLongEnough = time - this.lastActiveTime >= END_PAUSE_MS;
     const tooLong = time - this.startTime >= MAX_SIGN_MS;
