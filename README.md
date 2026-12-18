@@ -25,6 +25,8 @@ lenguaje_señas/
 │   ├── text-to-sign.js   Convierte texto en una secuencia de señas / letras a deletrear
 │   ├── avatar.js         Dibuja el personaje 2D a partir de un cuadro de seña
 │   ├── sign-player.js    Anima la secuencia en el personaje con transiciones suaves
+│   ├── sign-smoothing.js Quita el temblor de las grabaciones y rellena huecos cortos
+│   ├── basic-signs.js    Lista de señas básicas para grabar (palabras, alfabeto, números)
 │   └── text-view.js      Pantalla "Texto a señas": formulario, fichas y lista de señas
 ├── data/
 │   └── signs.json        Señas incluidas con la app (empieza vacío)
@@ -142,7 +144,7 @@ cámara → MediaPipe → puntos → seña  ──→  texto → secuencia → p
 
 - **La app no trae señas incluidas.** No inventé señas de LSC: deben grabarlas personas que conozcan la lengua y, en lo posible, validarlas con la comunidad sorda. El diccionario del **INSOR** es una buena referencia.
 - **La traducción es palabra por palabra.** La LSC tiene su propia gramática y su propio orden de palabras, que no son los del español. Esto es un punto de partida y no una traducción real.
-- El personaje refleja lo que capturó MediaPipe: si una mano se perdió durante la grabación, el personaje mostrará un puño en esa mano. Graba con buena luz y fondo despejado.
+- El personaje refleja lo que capturó MediaPipe: si una mano se perdió más de medio segundo durante la grabación, el personaje mostrará esa mano relajada. Los cortes cortos se rellenan solos. Graba con buena luz y fondo despejado.
 - La seña se ve **sin espejo**, como si el personaje estuviera frente a ti: si se grabó con la mano derecha, en pantalla aparece al lado izquierdo.
 
 ---

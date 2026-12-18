@@ -29,21 +29,26 @@ const PALETTE = {
   mouthInside: '#5b1d1d',
   cardBg: '#7b3f6e',
   cardText: '#f8fafc',
+  nail: '#f8d3bd',
 };
 
 // Conexiones de los dedos (índices de los 21 puntos de la mano)
-const FINGERS = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]];
+// Orden de dibujo: meñique, anular, medio, índice y al final el pulgar
+const FINGER_DRAW_ORDER = [[17, 18, 19, 20], [13, 14, 15, 16], [9, 10, 11, 12], [5, 6, 7, 8], [1, 2, 3, 4]];
 const PALM = [0, 1, 5, 9, 13, 17];
+
+// Cuánto se agranda la cabeza respecto al tamaño real (1 = tamaño real)
+const HEAD_SCALE = 1.12;
 
 // ---------- Cuadro de reposo (brazos abajo) ----------
 
 function makeIdlePose() {
   // Arreglo de 25 puntos; los que no usamos quedan en la nariz
-  const pose = Array.from({ length: POSE_POINT_COUNT }, () => [0, -0.75]);
+  const pose = Array.from({ length: POSE_POINT_COUNT }, () => [0, -0.68]);
   const set = (i, x, y) => { pose[i] = [x, y]; };
   // En la imagen, el hombro izquierdo de la persona queda a la DERECHA (x positiva)
-  set(POSE.NOSE, 0, -0.75);
-  set(POSE.LEFT_EAR, 0.2, -0.8); set(POSE.RIGHT_EAR, -0.2, -0.8);
+  set(POSE.NOSE, 0, -0.68);
+  set(POSE.LEFT_EAR, 0.2, -0.73); set(POSE.RIGHT_EAR, -0.2, -0.73);
   set(POSE.LEFT_SHOULDER, 0.5, 0); set(POSE.RIGHT_SHOULDER, -0.5, 0);
   set(POSE.LEFT_ELBOW, 0.62, 0.72); set(POSE.RIGHT_ELBOW, -0.62, 0.72);
   set(POSE.LEFT_WRIST, 0.58, 1.38); set(POSE.RIGHT_WRIST, -0.58, 1.38);
@@ -98,16 +103,42 @@ export function lerpFrame(a, b, t) {
     for (const key of Object.keys(faceB)) face[key] = lerpPoints(faceA[key], faceB[key], t);
   }
 
-  // Las manos se emparejan por lado (izquierda/derecha)
-  const hands = b.hands.map((hb) => {
-    const ha = a.hands.find((h) => h.side === hb.side);
-    return ha ? { side: hb.side, pts: lerpPoints(ha.pts, hb.pts, t) } : hb;
-  });
-  if (t < 0.5) {
-    // Manos que existían en "a" pero no en "b": se mantienen hasta la mitad
-    for (const ha of a.hands) if (!hands.some((h) => h.side === ha.side)) hands.push(ha);
+  // Las manos se emparejan por lado (izquierda/derecha). Si una mano solo
+  // existe en uno de los dos cuadros, la hacemos salir/llegar desde la
+  // muñeca del otro cuadro, en vez de aparecer de golpe.
+  const hands = [];
+  for (const side of ['Left', 'Right']) {
+    const ha = a.hands.find((h) => h.side === side);
+    const hb = b.hands.find((h) => h.side === side);
+    if (ha && hb) {
+      hands.push({ side, pts: lerpPoints(ha.pts, hb.pts, t) });
+    } else if (hb) {
+      const from = moveHandTo(hb.pts, wristOf(a, side));
+      hands.push({ side, pts: from ? lerpPoints(from, hb.pts, t) : hb.pts });
+    } else if (ha && t < 1) {
+      const to = moveHandTo(ha.pts, wristOf(b, side));
+      if (to) hands.push({ side, pts: lerpPoints(ha.pts, to, t) });
+      else if (t < 0.5) hands.push(ha);
+    }
   }
+  // Manos sin lado conocido (señas antiguas): se usan tal cual
+  for (const h of b.hands) if (h.side !== 'Left' && h.side !== 'Right') hands.push(h);
   return { pose, hands, face };
+}
+
+/** Muñeca (punto de postura) de un lado, o null si no hay postura. */
+function wristOf(frame, side) {
+  const pose = frame.pose;
+  if (!pose) return null;
+  return pose[side === 'Left' ? POSE.LEFT_WRIST : POSE.RIGHT_WRIST];
+}
+
+/** Traslada una mano completa para que su muñeca quede en "wrist". */
+function moveHandTo(pts, wrist) {
+  if (!wrist) return null;
+  const dx = wrist[0] - pts[0][0];
+  const dy = wrist[1] - pts[0][1];
+  return pts.map(([x, y]) => [x + dx, y + dy]);
 }
 
 // ---------- Utilidades de dibujo ----------
@@ -124,6 +155,50 @@ function boundsOf(points) {
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+}
+
+/**
+ * Rellena una "extremidad": un tubo que va de a (radio ra) a b (radio rb)
+ * con extremos redondeados. Sirve para brazos, cuello y dedos.
+ */
+function fillLimb(ctx, a, b, ra, rb) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  ctx.beginPath();
+  ctx.moveTo(a[0] + nx * ra, a[1] + ny * ra);
+  ctx.lineTo(b[0] + nx * rb, b[1] + ny * rb);
+  ctx.lineTo(b[0] - nx * rb, b[1] - ny * rb);
+  ctx.lineTo(a[0] - nx * ra, a[1] - ny * ra);
+  ctx.closePath();
+  ctx.fill();
+  for (const [p, radius] of [[a, ra], [b, rb]]) {
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/**
+ * Mano relajada (colgando, dedos un poco doblados) siguiendo la dirección
+ * del antebrazo. Se usa cuando no hay datos de la mano.
+ */
+function relaxedHand(elbow, wrist, S, bodyCenterX) {
+  const len = dist(elbow, wrist) || 1;
+  const d = [(wrist[0] - elbow[0]) / len, (wrist[1] - elbow[1]) / len]; // hacia los dedos
+  let n = [-d[1], d[0]];
+  if (n[0] * (bodyCenterX - wrist[0]) < 0) n = [-n[0], -n[1]]; // pulgar hacia el cuerpo
+  const L = S * 0.24;
+  const at = (along, across) => [wrist[0] + (d[0] * along + n[0] * across) * L, wrist[1] + (d[1] * along + n[1] * across) * L];
+  const pts = [at(0, 0)];
+  pts.push(at(0.2, 0.18), at(0.42, 0.3), at(0.6, 0.33), at(0.74, 0.32)); // pulgar
+  for (const across of [0.16, 0.05, -0.06, -0.16]) {
+    const scale = across === -0.16 ? 0.8 : 1;
+    pts.push(at(0.92, across), at(1.22 * scale + 0.02, across * 1.05), at(1.38 * scale + 0.04, across * 1.0), at(1.5 * scale + 0.04, across * 0.9));
+  }
+  return pts;
 }
 
 /** Traza un contorno cerrado suavizado (curvas entre puntos medios). */
@@ -194,55 +269,72 @@ export class Avatar {
     const pose = (frame.pose ?? IDLE_FRAME.pose).map(P);
     const nose = pose[POSE.NOSE];
     const faceData = frame.face ?? makeDefaultFace((frame.pose ?? IDLE_FRAME.pose)[POSE.NOSE]);
-    const face = Object.fromEntries(Object.entries(faceData).map(([k, pts]) => [k, pts.map(P)]));
+    // La cabeza se dibuja un poco más grande (estilo caricatura), creciendo
+    // desde la nariz para que las señas cerca de la cara sigan en su lugar.
+    const scaleFromNose = ([x, y]) => [nose[0] + (x - nose[0]) * HEAD_SCALE, nose[1] + (y - nose[1]) * HEAD_SCALE];
+    const face = Object.fromEntries(Object.entries(faceData).map(([k, pts]) => [k, pts.map(P).map(scaleFromNose)]));
     const hands = frame.hands.map((h) => ({ side: h.side, pts: h.pts.map(P) }));
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    this.drawTorso(pose, S, H);
+    this.drawTorso(pose, S);
     this.drawHead(face, pose, nose, S);
     this.drawArmsAndHands(pose, hands, S);
     if (options.card) this.drawCard(options.card, W);
   }
 
-  drawTorso(pose, S, H) {
+  drawTorso(pose, S) {
     const { ctx } = this;
     const ls = pose[POSE.LEFT_SHOULDER], rs = pose[POSE.RIGHT_SHOULDER];
-    const lh = pose[POSE.LEFT_HIP], rh = pose[POSE.RIGHT_HIP];
-    const bottom = H + S; // la camiseta continúa más allá del borde inferior
+    const nose = pose[POSE.NOSE];
+    const bottom = this.height + S; // la camiseta continúa más allá del borde inferior
+    const mid = [(ls[0] + rs[0]) / 2, (ls[1] + rs[1]) / 2];
 
-    // Cuello
-    const neckBase = [(ls[0] + rs[0]) / 2, (ls[1] + rs[1]) / 2];
-    ctx.strokeStyle = PALETTE.skinShadow;
-    ctx.lineWidth = S * 0.2;
-    ctx.beginPath();
-    ctx.moveTo(neckBase[0], neckBase[1]);
-    ctx.lineTo(pose[POSE.NOSE][0], pose[POSE.NOSE][1] + S * 0.15);
-    ctx.stroke();
+    // Ejes del torso: "v" va de un hombro al otro y "u" apunta hacia arriba.
+    // Así el torso se inclina si la persona inclinó los hombros.
+    const width = dist(ls, rs) || S;
+    const v = [(ls[0] - rs[0]) / width, (ls[1] - rs[1]) / width];
+    const u = [v[1], -v[0]];
+    // pt(a, b): punto a "a" anchos de hombro hacia el lado y "b" hacia arriba
+    const pt = (a, b) => [mid[0] + (v[0] * a + u[0] * b) * width, mid[1] + (v[1] * a + u[1] * b) * width];
 
-    // Camiseta: polígono hombros → caderas → borde inferior, con
-    // un trazo grueso del mismo color para redondear los hombros
-    ctx.fillStyle = PALETTE.shirt;
-    ctx.strokeStyle = PALETTE.shirt;
-    ctx.lineWidth = S * 0.24;
+    // Cuello (con una sombra bajo la barbilla)
+    const neckTop = [nose[0], nose[1] + S * 0.2];
+    ctx.fillStyle = PALETTE.skin;
+    fillLimb(ctx, pt(0, 0.05), neckTop, S * 0.13, S * 0.12);
+    ctx.fillStyle = PALETTE.skinShadow;
     ctx.beginPath();
-    ctx.moveTo(rs[0], rs[1]);
-    ctx.lineTo(ls[0], ls[1]);
-    ctx.lineTo(lh[0] + S * 0.12, lh[1]);
-    ctx.lineTo(lh[0] + S * 0.14, bottom);
-    ctx.lineTo(rh[0] - S * 0.14, bottom);
-    ctx.lineTo(rh[0] - S * 0.12, rh[1]);
-    ctx.closePath();
+    ctx.ellipse(neckTop[0], neckTop[1] + S * 0.04, S * 0.12, S * 0.06, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Camiseta: hombros redondeados que bajan desde el cuello, costados rectos
+    const sideR = pt(-0.5, -0.45);
+    const sideL = pt(0.5, -0.45);
+    ctx.beginPath();
+    ctx.moveTo(...pt(-0.15, 0.15));
+    ctx.quadraticCurveTo(...pt(-0.4, 0.1), ...pt(-0.53, -0.03));
+    ctx.quadraticCurveTo(...pt(-0.6, -0.22), ...sideR);
+    ctx.lineTo(sideR[0] + S * 0.04, bottom);
+    ctx.lineTo(sideL[0] - S * 0.04, bottom);
+    ctx.lineTo(...sideL);
+    ctx.quadraticCurveTo(...pt(0.6, -0.22), ...pt(0.53, -0.03));
+    ctx.quadraticCurveTo(...pt(0.4, 0.1), ...pt(0.15, 0.15));
+    ctx.closePath();
+    ctx.fillStyle = PALETTE.shirt;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.shirtShadow;
+    ctx.lineWidth = Math.max(1.5, S * 0.015);
     ctx.stroke();
 
     // Cuello de la camiseta (interior oscuro con borde dorado)
+    const collar = pt(0, 0.13);
+    const angle = Math.atan2(v[1], v[0]);
     ctx.fillStyle = PALETTE.shirtShadow;
     ctx.strokeStyle = PALETTE.shirtTrim;
     ctx.lineWidth = Math.max(2, S * 0.035);
     ctx.beginPath();
-    ctx.ellipse(neckBase[0], neckBase[1] - S * 0.06, S * 0.13, S * 0.07, 0, 0, Math.PI);
+    ctx.ellipse(collar[0], collar[1], S * 0.15, S * 0.09, angle, 0, Math.PI);
     ctx.fill();
     ctx.stroke();
   }
@@ -329,12 +421,11 @@ export class Avatar {
 
   drawArmsAndHands(pose, hands, S) {
     const arms = [
-      { side: 'Left', shoulder: pose[POSE.LEFT_SHOULDER], elbow: pose[POSE.LEFT_ELBOW], wrist: pose[POSE.LEFT_WRIST] },
-      { side: 'Right', shoulder: pose[POSE.RIGHT_SHOULDER], elbow: pose[POSE.RIGHT_ELBOW], wrist: pose[POSE.RIGHT_WRIST] },
+      { side: 'Left', shoulder: pose[POSE.LEFT_SHOULDER], elbow: pose[POSE.LEFT_ELBOW], wrist: pose[POSE.LEFT_WRIST], hand: null },
+      { side: 'Right', shoulder: pose[POSE.RIGHT_SHOULDER], elbow: pose[POSE.RIGHT_ELBOW], wrist: pose[POSE.RIGHT_WRIST], hand: null },
     ];
 
     // Unir cada mano con el brazo cuya muñeca esté más cerca
-    for (const arm of arms) arm.hand = null;
     if (hands.length === 1) {
       const h = hands[0];
       const nearest = dist(h.pts[0], arms[0].wrist) < dist(h.pts[0], arms[1].wrist) ? 0 : 1;
@@ -347,86 +438,92 @@ export class Avatar {
       else { arms[0].hand = h1; arms[1].hand = h0; }
     }
 
+    // Primero el brazo cuya mano está más abajo: así la mano que hace la
+    // seña (normalmente la más alta) queda por delante.
+    const bodyCenterX = (arms[0].shoulder[0] + arms[1].shoulder[0]) / 2;
+    for (const arm of arms) arm.bodyCenterX = bodyCenterX;
+    const handY = (arm) => (arm.hand ? arm.hand.pts[0][1] : arm.wrist[1]);
+    arms.sort((a, b) => handY(b) - handY(a));
     for (const arm of arms) this.drawArm(arm, S);
   }
 
-  drawArm({ shoulder, elbow, wrist, hand }, S) {
+  /** Brazo con volumen: hombro → codo → muñeca, manga corta y mano. */
+  drawArm({ shoulder, elbow, wrist, hand, bodyCenterX }, S) {
     const { ctx } = this;
-    const handWrist = hand ? hand.pts[0] : wrist;
+    const end = hand ? hand.pts[0] : wrist;
+    const outline = Math.max(1.5, S * 0.018);
+    const rShoulder = S * 0.11;
+    const rElbow = S * 0.09;
+    const rWrist = S * 0.065;
 
-    // Brazo (manga) del hombro al codo
-    ctx.strokeStyle = PALETTE.shirt;
-    ctx.lineWidth = S * 0.2;
-    ctx.beginPath();
-    ctx.moveTo(shoulder[0], shoulder[1]);
-    ctx.lineTo(elbow[0], elbow[1]);
-    ctx.stroke();
-
-    // Antebrazo (piel) del codo a la muñeca, con borde
-    for (const [color, width] of [[PALETTE.skinShadow, S * 0.16], [PALETTE.skin, S * 0.12]]) {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.beginPath();
-      ctx.moveTo(elbow[0], elbow[1]);
-      ctx.lineTo(handWrist[0], handWrist[1]);
-      ctx.stroke();
+    // 1) Borde oscuro y 2) piel encima: el brazo se ve como una sola pieza
+    for (const [color, extra] of [[PALETTE.skinShadow, outline], [PALETTE.skin, 0]]) {
+      ctx.fillStyle = color;
+      fillLimb(ctx, shoulder, elbow, rShoulder + extra, rElbow + extra);
+      fillLimb(ctx, elbow, end, rElbow + extra, rWrist + extra);
     }
 
-    if (hand) {
-      this.drawHand(hand.pts);
-    } else {
-      // Mano no detectada: un puño sencillo
-      ctx.fillStyle = PALETTE.skin;
-      ctx.strokeStyle = PALETTE.skinShadow;
-      ctx.lineWidth = Math.max(1.5, S * 0.02);
-      ctx.beginPath();
-      ctx.arc(wrist[0], wrist[1] + S * 0.05, S * 0.09, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+    // 3) Manga corta de la camiseta (cubre la mitad del brazo)
+    const sleeveEnd = [shoulder[0] + (elbow[0] - shoulder[0]) * 0.5, shoulder[1] + (elbow[1] - shoulder[1]) * 0.5];
+    for (const [color, extra] of [[PALETTE.shirtShadow, outline], [PALETTE.shirt, 0]]) {
+      ctx.fillStyle = color;
+      fillLimb(ctx, shoulder, sleeveEnd, rShoulder * 1.25 + extra, rShoulder * 1.15 + extra);
     }
+
+    // Si no hay datos de esa mano, dibujamos una mano relajada
+    this.drawHand(hand ? hand.pts : relaxedHand(elbow, wrist, S, bodyCenterX));
   }
 
-  /** Mano completa: palma + 5 dedos, con borde oscuro. */
+  /**
+   * Mano detallada: palma y cada dedo por separado, con su propio borde,
+   * para que se distinga bien la forma de la mano (clave en la LSC).
+   * Los dedos se dibujan del meñique al índice y el pulgar al final.
+   */
   drawHand(pts) {
     const { ctx } = this;
-    const size = dist(pts[0], pts[9]); // muñeca → base del dedo medio
-    const fingerWidth = Math.max(3, size * 0.2);
-    const outline = Math.max(1.5, size * 0.05);
+    const size = dist(pts[0], pts[9]) || 1; // muñeca → base del dedo medio
+    const r = size * 0.115;                  // radio de un dedo
+    const outline = Math.max(1.2, size * 0.035);
 
+    // Palma: polígono con esquinas redondeadas (trazo grueso)
     const tracePalm = () => {
       ctx.beginPath();
       PALM.forEach((i, k) => (k === 0 ? ctx.moveTo(...pts[i]) : ctx.lineTo(...pts[i])));
       ctx.closePath();
     };
-    const traceFingers = () => {
-      ctx.beginPath();
-      for (const finger of FINGERS) {
-        // Cada dedo empieza en su base de la palma (el pulgar en la muñeca)
-        const base = finger[0] === 1 ? pts[0] : pts[finger[0]];
-        ctx.moveTo(...base);
-        for (const i of finger) ctx.lineTo(...pts[i]);
-      }
-    };
-
-    // 1) Borde: todo un poco más grueso y oscuro
+    ctx.lineJoin = 'round';
     ctx.strokeStyle = PALETTE.skinShadow;
-    ctx.lineWidth = fingerWidth + outline * 2;
-    traceFingers();
-    ctx.stroke();
-    ctx.lineWidth = outline * 2 + fingerWidth * 0.5;
+    ctx.lineWidth = r * 2 + outline * 2;
     tracePalm();
     ctx.stroke();
-
-    // 2) Relleno color piel encima
     ctx.fillStyle = PALETTE.skin;
     ctx.strokeStyle = PALETTE.skin;
-    ctx.lineWidth = fingerWidth * 0.5;
+    ctx.lineWidth = r * 2;
     tracePalm();
     ctx.fill();
     ctx.stroke();
-    ctx.lineWidth = fingerWidth;
-    traceFingers();
-    ctx.stroke();
+
+    // Dedos: cada uno se afina hacia la punta
+    for (const finger of FINGER_DRAW_ORDER) {
+      const isThumb = finger[0] === 1;
+      const radii = isThumb ? [1.4, 1.15, 1.0, 0.85] : [1.0, 0.92, 0.85, 0.78];
+      for (const [color, extra] of [[PALETTE.skinShadow, outline], [PALETTE.skin, 0]]) {
+        ctx.fillStyle = color;
+        for (let k = 0; k < finger.length - 1; k++) {
+          fillLimb(ctx, pts[finger[k]], pts[finger[k + 1]], r * radii[k] + extra, r * radii[k + 1] + extra);
+        }
+      }
+      // Uña: un pequeño óvalo más claro en la punta
+      const tip = pts[finger[finger.length - 1]];
+      const prev = pts[finger[finger.length - 2]];
+      ctx.fillStyle = PALETTE.nail;
+      ctx.beginPath();
+      ctx.ellipse(
+        tip[0] + (prev[0] - tip[0]) * 0.25, tip[1] + (prev[1] - tip[1]) * 0.25,
+        r * 0.42, r * 0.55, Math.atan2(tip[1] - prev[1], tip[0] - prev[0]) + Math.PI / 2, 0, Math.PI * 2,
+      );
+      ctx.fill();
+    }
   }
 
   /** Tarjeta con una letra (deletreo de letras que aún no tienen seña grabada). */

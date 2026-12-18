@@ -11,6 +11,7 @@
    ========================================================= */
 
 import { IDLE_FRAME, lerpFrame } from './avatar.js';
+import { prepareSign } from './sign-smoothing.js';
 
 const TRANSITION_MS = 220;     // paso de una seña a la siguiente
 const LETTER_CARD_MS = 800;    // tiempo que se muestra una letra sin grabar
@@ -88,7 +89,7 @@ export class SignPlayer {
       onItem?.(i);
       let ok;
       if (item.sign) {
-        const sign = item.sign;
+        const sign = prepareSign(item.sign); // versión suavizada
         ok = await this.transition(sign.frames[0], TRANSITION_MS / speed, playId);
         ok = ok && await this.animate(sign.duration / speed, playId, (p) => {
           this.show(frameAt(sign, p * sign.duration));
