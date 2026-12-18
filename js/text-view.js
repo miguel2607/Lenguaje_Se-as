@@ -9,6 +9,7 @@
    ========================================================= */
 
 import { Avatar } from './avatar.js';
+import { createAvatar3D } from './avatar3d.js';
 import { SignPlayer } from './sign-player.js';
 import { textToSequence, LETTER_PREFIX } from './text-to-sign.js';
 
@@ -26,8 +27,22 @@ export function initTextView({ library }) {
   const importInput = document.getElementById('import-input');
   const libraryStatus = document.getElementById('library-status');
 
-  const avatar = new Avatar(avatarCanvas);
-  const player = new SignPlayer(avatar);
+  // Personaje: primero intentamos el 3D. Si el celular no soporta 3D
+  // (WebGL) o no carga la librería, usamos el personaje 2D.
+  let avatar = null;
+  let player = null;
+  const ready = (async () => {
+    try {
+      avatar = await createAvatar3D(avatarCanvas);
+    } catch (error) {
+      console.warn('Personaje 3D no disponible, se usa el 2D:', error);
+      // Un canvas que ya intentó 3D no sirve para 2D: lo cambiamos por uno nuevo
+      const fresh = avatarCanvas.cloneNode();
+      avatarCanvas.replaceWith(fresh);
+      avatar = new Avatar(fresh);
+    }
+    player = new SignPlayer(avatar);
+  })();
 
   // ---------- Traducir y reproducir ----------
 
@@ -61,6 +76,7 @@ export function initTextView({ library }) {
   let runCount = 0; // para saber si una reproducción fue reemplazada por otra
   async function playItems(items) {
     const run = ++runCount;
+    await ready; // esperar a que el personaje esté listo
     stopButton.disabled = false;
     await player.play(items, {
       speed: Number(speedSelect.value),
@@ -81,7 +97,7 @@ export function initTextView({ library }) {
   });
 
   stopButton.addEventListener('click', () => {
-    player.stop();
+    player?.stop();
     highlight(-1);
     stopButton.disabled = true;
   });
@@ -127,7 +143,7 @@ export function initTextView({ library }) {
         const items = [{ kind: 'sign', label: name.textContent, sign }];
         renderSequence(items);
         playItems(items);
-        avatarCanvas.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        document.querySelector('.avatar-stage').scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
 
       row.append(name, meta, playButton);
@@ -180,5 +196,5 @@ export function initTextView({ library }) {
   });
 
   /** Llamar cuando la vista se vuelve visible (el canvas pudo cambiar de tamaño). */
-  return { onShow: () => avatar.resize() };
+  return { onShow: () => avatar?.resize() };
 }

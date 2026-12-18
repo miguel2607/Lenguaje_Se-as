@@ -15,7 +15,7 @@
    recuerda para no recalcularlo cada vez.
    ========================================================= */
 
-import { POSE } from './sign-format.js';
+import { POSE, DEFAULT_ARM } from './sign-format.js';
 
 const WEIGHTS = [1, 2, 3, 2, 1];
 const MAX_GAP_FRAMES = 5; // a 15 cuadros/s, unos 0,3 segundos
@@ -63,7 +63,7 @@ function fillGaps(track) {
     if (before && after && gap <= MAX_GAP_FRAMES) {
       for (let k = 0; k < gap; k++) {
         const t = (k + 1) / (gap + 1);
-        out[start + k] = before.map((p, j) => [p[0] + (after[j][0] - p[0]) * t, p[1] + (after[j][1] - p[1]) * t]);
+        out[start + k] = before.map((p, j) => p.map((v, d) => v + ((after[j][d] ?? v) - v) * t));
       }
     }
   }
@@ -74,16 +74,17 @@ function fillGaps(track) {
 function smoothTrack(track) {
   return track.map((points, i) => {
     if (!points) return null;
-    const acc = points.map(() => [0, 0]);
+    // Funciona con puntos [x, y] y [x, y, z]
+    const acc = points.map((p) => p.map(() => 0));
     let total = 0;
     for (let k = -2; k <= 2; k++) {
       const neighbor = track[i + k];
       if (!neighbor || neighbor.length !== points.length) continue;
       const w = WEIGHTS[k + 2];
       total += w;
-      neighbor.forEach((p, j) => { acc[j][0] += p[0] * w; acc[j][1] += p[1] * w; });
+      neighbor.forEach((p, j) => acc[j].forEach((_, d) => { acc[j][d] += (p[d] ?? 0) * w; }));
     }
-    return acc.map(([x, y]) => [x / total, y / total]);
+    return acc.map((p) => p.map((v) => v / total));
   });
 }
 
@@ -102,6 +103,25 @@ export function prepareSign(sign) {
   const hands = {};
   for (const side of SIDES) hands[side] = smoothTrack(fillGaps(assigned.map((a) => a[side])));
 
+  // Largo de los brazos de quien grabó: el más largo que se vio en la
+  // imagen (cuando el brazo estaba de lado, se ve completo). Lo usa el
+  // personaje 3D para saber cuánto se acerca la mano a la cámara.
+  const armLengths = {};
+  for (const side of SIDES) {
+    const [s, e, w] = side === 'Left'
+      ? [POSE.LEFT_SHOULDER, POSE.LEFT_ELBOW, POSE.LEFT_WRIST]
+      : [POSE.RIGHT_SHOULDER, POSE.RIGHT_ELBOW, POSE.RIGHT_WRIST];
+    let upper = DEFAULT_ARM.upper;
+    let fore = DEFAULT_ARM.fore;
+    pose.forEach((p, i) => {
+      if (!p) return;
+      const wrist = hands[side][i]?.[0] ?? p[w];
+      upper = Math.max(upper, dist(p[s], p[e]));
+      fore = Math.max(fore, dist(p[e], wrist));
+    });
+    armLengths[side] = [upper, fore];
+  }
+
   const prepared = {
     ...sign,
     frames: frames.map((f, i) => ({
@@ -109,6 +129,7 @@ export function prepareSign(sign) {
       pose: pose[i],
       face: faceKeys.length && f.face ? Object.fromEntries(faceKeys.map((k) => [k, face[k][i]])) : null,
       hands: SIDES.filter((side) => hands[side][i]).map((side) => ({ side, pts: hands[side][i] })),
+      armLengths,
     })),
   };
   cache.set(sign, prepared);

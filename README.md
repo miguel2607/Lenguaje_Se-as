@@ -23,13 +23,16 @@ lenguaje_señas/
 │   ├── recorder.js       Grabador: cuenta regresiva, captura cuadros, guarda la seña
 │   ├── sign-library.js   Biblioteca de señas (data/signs.json + las grabadas en el navegador)
 │   ├── text-to-sign.js   Convierte texto en una secuencia de señas / letras a deletrear
-│   ├── avatar.js         Dibuja el personaje 2D a partir de un cuadro de seña
+│   ├── avatar3d.js       Personaje 3D (Three.js) con el logo de Mocawa en la camisa
+│   ├── avatar.js         Personaje 2D de respaldo (si el celular no soporta 3D) y utilidades
 │   ├── sign-player.js    Anima la secuencia en el personaje con transiciones suaves
 │   ├── sign-smoothing.js Quita el temblor de las grabaciones y rellena huecos cortos
 │   ├── basic-signs.js    Lista de señas básicas para grabar (palabras, alfabeto, números)
 │   └── text-view.js      Pantalla "Texto a señas": formulario, fichas y lista de señas
 ├── data/
 │   └── signs.json        Señas incluidas con la app (empieza vacío)
+├── assets/
+│   └── mocawa-logo.png   Logo de Mocawa Resort que va en la camisa del personaje
 ├── .gitignore            Archivos que git no debe guardar
 └── README.md             Este documento
 ```
@@ -193,7 +196,7 @@ cámara → MediaPipe → puntos → seña  ──→  texto → secuencia → p
 - **Video 640×480** y modelos livianos: suficiente precisión y mucho más rápido.
 - **Vista en espejo** solo con CSS; los datos detectados se guardan sin espejo.
 - **Señas como datos y no como imágenes**: cada seña se guarda como puntos (15 cuadros por segundo, en formato compacto de números enteros) en un "espacio del personaje", donde el centro es el punto medio de los hombros y la unidad es el ancho de hombros. Así no importa si quien grabó estaba cerca o lejos de la cámara.
-- **Personaje dibujado con código (Canvas 2D)**: no hay que dibujar ni descargar imágenes. Para cambiar su aspecto, edita los colores de `PALETTE` en `js/avatar.js`.
+- **Personaje 3D con Three.js** (cargado desde CDN, versión fija 0.187.0): cuerpo hecho con formas simples (torso girado, tubos y esferas), sin modelos para descargar. La profundidad del codo y la mano sale del largo de cada hueso, y desde la versión 2 del formato las señas guardan también la profundidad real (z) del cuerpo y los dedos. Si el celular no soporta 3D (WebGL), se usa automáticamente el personaje 2D. Colores en `COLORS` de `js/avatar3d.js`.
 - **Transiciones suaves**: entre cuadros y entre señas se mezclan las posiciones para que el personaje no salte.
 
 ---

@@ -30,6 +30,10 @@ export const FACE_FEATURES = {
 // brazos y cadera). Piernas y pies no se usan para señar.
 export const POSE_POINT_COUNT = 25;
 
+// Largo normal de los huesos del brazo, en anchos de hombro. El personaje
+// 3D los usa para calcular la profundidad del codo y la mano.
+export const DEFAULT_ARM = { upper: 0.74, fore: 0.68 };
+
 // Cuadros por segundo que se guardan de cada seña
 const STORED_FPS = 15;
 
@@ -45,12 +49,16 @@ export const POSE = {
 
 /**
  * Toma los resultados de MediaPipe de un cuadro y los copia en un
- * formato simple: listas de [x, y]. La x se multiplica por la
+ * formato simple: listas de puntos. La x se multiplica por la
  * proporción del video (ancho/alto) para que las distancias
  * horizontales y verticales usen la misma escala.
+ * Cuerpo y manos guardan además la profundidad z ([x, y, z]), que usa
+ * el personaje 3D; la cara solo [x, y].
  */
 export function captureFrame(results, aspect, timeMs) {
   const toXY = (lm) => [lm.x * aspect, lm.y];
+  // MediaPipe da z en la misma escala que x
+  const toXYZ = (lm) => [lm.x * aspect, lm.y, (lm.z ?? 0) * aspect];
   let face = null;
   if (results.face.length) {
     face = {};
@@ -60,10 +68,10 @@ export function captureFrame(results, aspect, timeMs) {
   }
   return {
     t: timeMs,
-    pose: results.pose.length ? results.pose.slice(0, POSE_POINT_COUNT).map(toXY) : null,
+    pose: results.pose.length ? results.pose.slice(0, POSE_POINT_COUNT).map(toXYZ) : null,
     hands: results.hands.map((hand, i) => ({
       side: results.handedness[i] ?? '',
-      pts: hand.map(toXY),
+      pts: hand.map(toXYZ),
     })),
     face,
   };
@@ -123,20 +131,30 @@ export function buildSign(label, rawFrames) {
 
   // Redondeamos a 3 decimales para que el archivo pese menos
   const round = (n) => Math.round(n * 1000) / 1000;
-  const toCharacter = ([x, y]) => [round((x - cx) / width), round((y - cy) / width)];
+  // Profundidad: en MediaPipe un z MENOR es más cerca de la cámara; en el
+  // personaje usamos z POSITIVO = hacia la cámara, por eso se invierte.
+  // zRef es el punto de referencia (hombros para el cuerpo, muñeca para la mano).
+  const toCharacter = ([x, y, z], zRef = 0) => (z === undefined
+    ? [round((x - cx) / width), round((y - cy) / width)]
+    : [round((x - cx) / width), round((y - cy) / width), round(-(z - zRef) / width)]);
 
   const t0 = frames[0].t;
-  const converted = frames.map((f) => ({
+  const converted = frames.map((f) => {
+    const ls = f.pose[POSE.LEFT_SHOULDER];
+    const rs = f.pose[POSE.RIGHT_SHOULDER];
+    const shoulderZ = ((ls[2] ?? 0) + (rs[2] ?? 0)) / 2;
+    return {
     t: Math.round(f.t - t0),
-    pose: f.pose.map(toCharacter),
-    hands: f.hands.map((h) => ({ side: h.side, pts: h.pts.map(toCharacter) })),
+    pose: f.pose.map((p) => toCharacter(p, shoulderZ)),
+    hands: f.hands.map((h) => ({ side: h.side, pts: h.pts.map((p) => toCharacter(p, h.pts[0][2] ?? 0)) })),
     face: f.face
       ? Object.fromEntries(Object.entries(f.face).map(([k, pts]) => [k, pts.map(toCharacter)]))
       : null,
-  }));
+    };
+  });
 
   return {
-    version: 1,
+    version: 2, // versión 2: cuerpo y manos con profundidad z
     label,
     duration: converted.at(-1).t,
     createdAt: new Date().toISOString(),
@@ -145,19 +163,28 @@ export function buildSign(label, rawFrames) {
 }
 
 // ---------- Formato compacto para guardar ----------
-// En memoria cada punto es [0.123, -0.456]. Para guardar usamos números
-// enteros en una lista plana: [123, -456, ...]. Ocupa casi la mitad.
+// En memoria cada punto es [0.123, -0.456] o [0.123, -0.456, 0.05].
+// Para guardar usamos enteros en una lista plana. Desde la versión 2 el
+// primer número dice cuántos valores tiene cada punto (2 o 3):
+// [3, 123, -456, 50, ...]. La versión 1 no lo tenía (siempre 2).
 
 const PACK_SCALE = 1000;
 
 function packPoints(points) {
-  return points.flatMap(([x, y]) => [Math.round(x * PACK_SCALE), Math.round(y * PACK_SCALE)]);
+  const dims = points[0]?.length ?? 2;
+  return [dims, ...points.flatMap((p) => p.map((v) => Math.round(v * PACK_SCALE)))];
 }
 
-function unpackPoints(flat) {
-  const points = [];
-  for (let i = 0; i < flat.length; i += 2) points.push([flat[i] / PACK_SCALE, flat[i + 1] / PACK_SCALE]);
-  return points;
+function makeUnpacker(version) {
+  return (flat) => {
+    const dims = version >= 2 ? flat[0] : 2;
+    const start = version >= 2 ? 1 : 0;
+    const points = [];
+    for (let i = start; i < flat.length; i += dims) {
+      points.push(flat.slice(i, i + dims).map((v) => v / PACK_SCALE));
+    }
+    return points;
+  };
 }
 
 /** Aplica una función a todas las listas de puntos de un cuadro. */
@@ -175,13 +202,21 @@ function mapFramePoints(frame, fn) {
 /** Seña → formato compacto (para localStorage y archivos exportados). */
 export function packSign(sign) {
   if (sign.packed) return sign;
-  return { ...sign, packed: true, frames: sign.frames.map((f) => mapFramePoints(f, packPoints)) };
+  // Al empaquetar siempre se escribe el formato nuevo (con el número de
+  // valores por punto), así que la versión pasa a ser al menos 2
+  return {
+    ...sign,
+    version: Math.max(2, sign.version ?? 1),
+    packed: true,
+    frames: sign.frames.map((f) => mapFramePoints(f, packPoints)),
+  };
 }
 
 /** Formato compacto → seña lista para usar. */
 export function unpackSign(sign) {
   if (!sign?.packed) return sign;
   const { packed, ...rest } = sign;
+  const unpackPoints = makeUnpacker(sign.version ?? 1);
   return { ...rest, frames: sign.frames.map((f) => mapFramePoints(f, unpackPoints)) };
 }
 

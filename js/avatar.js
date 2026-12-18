@@ -22,7 +22,6 @@ const PALETTE = {
   hair: '#3b2416',
   shirt: '#7b3f6e',       // morado Mocawa
   shirtShadow: '#5e2f54', // morado más oscuro (interior del cuello)
-  shirtTrim: '#f5b305',   // dorado Mocawa (borde del cuello)
   eyeWhite: '#ffffff',
   pupil: '#1f2937',
   lips: '#c8645a',
@@ -86,8 +85,9 @@ function makeDefaultFace(nose) {
 
 // ---------- Mezcla entre dos cuadros (para movimientos suaves) ----------
 
+// Mezcla dos listas de puntos; funciona con [x, y] y con [x, y, z]
 function lerpPoints(a, b, t) {
-  return a.map((p, i) => [p[0] + (b[i][0] - p[0]) * t, p[1] + (b[i][1] - p[1]) * t]);
+  return a.map((p, i) => p.map((v, d) => v + ((b[i][d] ?? v) - v) * t));
 }
 
 /** Calcula un cuadro intermedio entre a y b (t=0 → a, t=1 → b). */
@@ -123,7 +123,9 @@ export function lerpFrame(a, b, t) {
   }
   // Manos sin lado conocido (señas antiguas): se usan tal cual
   for (const h of b.hands) if (h.side !== 'Left' && h.side !== 'Right') hands.push(h);
-  return { pose, hands, face };
+  // Largo de los brazos de la seña (lo usa el personaje 3D)
+  const armLengths = b.armLengths ?? a.armLengths;
+  return { pose, hands, face, armLengths };
 }
 
 /** Muñeca (punto de postura) de un lado, o null si no hay postura. */
@@ -138,7 +140,7 @@ function moveHandTo(pts, wrist) {
   if (!wrist) return null;
   const dx = wrist[0] - pts[0][0];
   const dy = wrist[1] - pts[0][1];
-  return pts.map(([x, y]) => [x + dx, y + dy]);
+  return pts.map(([x, y, ...rest]) => [x + dx, y + dy, ...rest]);
 }
 
 // ---------- Utilidades de dibujo ----------
@@ -185,7 +187,7 @@ function fillLimb(ctx, a, b, ra, rb) {
  * Mano relajada (colgando, dedos un poco doblados) siguiendo la dirección
  * del antebrazo. Se usa cuando no hay datos de la mano.
  */
-function relaxedHand(elbow, wrist, S, bodyCenterX) {
+export function relaxedHand(elbow, wrist, S, bodyCenterX) {
   const len = dist(elbow, wrist) || 1;
   const d = [(wrist[0] - elbow[0]) / len, (wrist[1] - elbow[1]) / len]; // hacia los dedos
   let n = [-d[1], d[0]];
@@ -327,16 +329,13 @@ export class Avatar {
     ctx.lineWidth = Math.max(1.5, S * 0.015);
     ctx.stroke();
 
-    // Cuello de la camiseta (interior oscuro con borde dorado)
+    // Cuello de la camiseta (interior un poco más oscuro)
     const collar = pt(0, 0.13);
     const angle = Math.atan2(v[1], v[0]);
     ctx.fillStyle = PALETTE.shirtShadow;
-    ctx.strokeStyle = PALETTE.shirtTrim;
-    ctx.lineWidth = Math.max(2, S * 0.035);
     ctx.beginPath();
     ctx.ellipse(collar[0], collar[1], S * 0.15, S * 0.09, angle, 0, Math.PI);
     ctx.fill();
-    ctx.stroke();
   }
 
   drawHead(face, pose, nose, S) {
