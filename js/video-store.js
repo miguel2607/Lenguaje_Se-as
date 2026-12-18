@@ -2,41 +2,28 @@
    Almacén de videos de señas
 
    Los videos pesan mucho para localStorage (solo ~5 MB), así que se
-   guardan en IndexedDB, la "base de datos" del navegador, que admite
-   cientos de MB. Igual que las señas, quedan solo en ESTE navegador
-   y en esta dirección (si cambia el enlace del túnel, no se ven).
+   guardan en IndexedDB (ver db.js), que admite cientos de MB. Quedan
+   solo en ESTE navegador y en esta dirección (si cambia el enlace del
+   túnel, no se ven).
 
-   Cada video se guarda con la misma clave que su seña:
+   Cada video se guarda con la clave de su seña:
    "hola", "buenos dias", "letra:a"…
    ========================================================= */
 
-const DB_NAME = 'senas-conecta';
-const STORE = 'videos';
-
-/** Convierte una petición de IndexedDB en una promesa. */
-function request(req) {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
+import { request, store, STORES } from './db.js';
 
 export class VideoStore extends EventTarget {
   constructor() {
     super();
     this.keys = new Set(); // claves con video (para preguntar rápido)
-    this.db = null;
+    this.ready = false;
   }
 
   async load() {
     try {
-      const open = indexedDB.open(DB_NAME, 1);
-      open.onupgradeneeded = () => open.result.createObjectStore(STORE);
-      this.db = await request(open);
-      const keys = await request(this.db.transaction(STORE).objectStore(STORE).getAllKeys());
+      const keys = await request((await store(STORES.videos)).getAllKeys());
       this.keys = new Set(keys);
-      // Pedir al navegador que no borre los videos si le falta espacio
-      navigator.storage?.persist?.().catch(() => {});
+      this.ready = true;
     } catch (error) {
       console.warn('No se pudo abrir el almacén de videos:', error);
     }
@@ -49,15 +36,14 @@ export class VideoStore extends EventTarget {
 
   /** Devuelve el video (Blob) de una seña, o null. */
   async get(key) {
-    if (!this.db || !this.has(key)) return null;
-    const store = this.db.transaction(STORE).objectStore(STORE);
-    return (await request(store.get(key))) ?? null;
+    if (!this.has(key)) return null;
+    return (await request((await store(STORES.videos)).get(key))) ?? null;
   }
 
   async save(key, blob) {
-    if (!this.db) throw new Error('Este navegador no permite guardar videos.');
+    if (!this.ready) throw new Error('Este navegador no permite guardar videos.');
     try {
-      await request(this.db.transaction(STORE, 'readwrite').objectStore(STORE).put(blob, key));
+      await request((await store(STORES.videos, 'readwrite')).put(blob, key));
     } catch {
       throw new Error('No hay espacio para guardar más videos en este celular.');
     }
@@ -66,8 +52,8 @@ export class VideoStore extends EventTarget {
   }
 
   async remove(key) {
-    if (!this.db || !this.has(key)) return;
-    await request(this.db.transaction(STORE, 'readwrite').objectStore(STORE).delete(key));
+    if (!this.has(key)) return;
+    await request((await store(STORES.videos, 'readwrite')).delete(key));
     this.keys.delete(key);
     this.notifyChange();
   }

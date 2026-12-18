@@ -7,8 +7,8 @@
    3. Descargamos MediaPipe y sus 3 modelos (manos, cara, postura).
    4. En cada cuadro del video: detectamos, dibujamos y medimos FPS.
 
-   Los últimos puntos detectados quedan en getLatestResults() para el
-   paso futuro de reconocer señas (seña → texto).
+   En cada cuadro se avisa a quien escuche con onFrame(): así el
+   reconocimiento de señas (recognition-view.js) recibe los puntos.
    ========================================================= */
 
 import { FriendlyError, openCamera, closeCamera } from './camera.js';
@@ -73,6 +73,7 @@ export function initDetection() {
   const latestResults = { hands: [], handedness: [], face: [], pose: [] };
 
   const fpsCounter = { frames: 0, lastUpdate: performance.now() };
+  const frameListeners = [];
 
   // =========================================================
   // 1. Cámara
@@ -154,7 +155,10 @@ export function initDetection() {
     if (video.currentTime !== lastVideoTime) {
       lastVideoTime = video.currentTime;
       resizeCanvasToVideo();
-      runDetectors(performance.now());
+      const now = performance.now();
+      runDetectors(now);
+      const aspect = video.videoWidth / video.videoHeight;
+      for (const listener of frameListeners) listener(latestResults, aspect, now);
       drawResults();
       updateFps();
     }
@@ -311,5 +315,17 @@ export function initDetection() {
     }
   }
 
-  return { pause, resume, getLatestResults: () => latestResults };
+  return {
+    pause,
+    resume,
+    /** fn(resultados, aspecto, tiempo) se llama en cada cuadro detectado. */
+    onFrame: (fn) => frameListeners.push(fn),
+    /** ¿Están la cámara y MediaPipe funcionando? */
+    isRunning: () => Boolean(animationId && stream),
+    /** El reconocimiento necesita manos y postura encendidas. */
+    enableHandsAndPose: () => {
+      toggles.hands.checked = true;
+      toggles.pose.checked = true;
+    },
+  };
 }

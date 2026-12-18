@@ -19,6 +19,9 @@ const MAX_PHRASE_WORDS = 3;
 // Letras dobles del alfabeto manual colombiano que tienen seña propia
 const DIGRAPHS = ['ch', 'll', 'rr'];
 
+/** Letras válidas del alfabeto manual: a–z, ñ, números y ch, ll, rr. */
+export const VALID_LETTERS = /^([a-zñ0-9]|ch|ll|rr)$/;
+
 /** Prefijo con el que se guardan las letras en la biblioteca: "letra:a" */
 export const LETTER_PREFIX = 'letra:';
 

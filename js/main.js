@@ -2,8 +2,9 @@
    Señas Conecta — archivo principal
 
    La app tiene tres pestañas:
-   - "Cámara" (detection.js): MediaPipe detecta manos, cara y cuerpo.
-     Es la base para reconocer lo que dice en señas la otra persona.
+   - "Cámara" (detection.js + recognition-view.js): MediaPipe detecta
+     manos, cara y cuerpo, y la app reconoce las señas que le enseñaste
+     y las escribe como texto.
    - "Grabar señas" (recorder.js): grabas el video de cada seña.
    - "Texto a señas" (text-view.js): escribes y se reproducen los
      videos de las señas, uno tras otro.
@@ -14,14 +15,19 @@
 
 import { VideoStore } from './video-store.js';
 import { initDetection } from './detection.js';
+import { ExampleStore } from './example-store.js';
+import { initRecognitionView } from './recognition-view.js';
 import { initRecorder } from './recorder.js';
 import { initTextView } from './text-view.js';
 
 const videos = new VideoStore();
+const examples = new ExampleStore();
 const detection = initDetection();
+const recognition = initRecognitionView({ detection, examples });
 const recorder = initRecorder({ videos });
 const textView = initTextView({ videos });
 videos.load();
+examples.load();
 
 // ---------- Pestañas ----------
 
@@ -35,7 +41,10 @@ for (const tab of document.querySelectorAll('.tab')) {
     }
     // Al salir de una pestaña se apaga su cámara o se detiene su video.
     // Solo una pestaña usa la cámara a la vez.
-    if (tab.dataset.view !== 'camera-view') detection.pause();
+    if (tab.dataset.view !== 'camera-view') {
+      detection.pause();
+      recognition.pause();
+    }
     if (tab.dataset.view !== 'record-view') recorder.pause();
     if (tab.dataset.view !== 'text-view') textView.pause();
     if (tab.dataset.view === 'camera-view') detection.resume();

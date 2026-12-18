@@ -36,6 +36,8 @@
 
         <!-- Indicador de rendimiento: cuadros por segundo (FPS) -->
         <div id="fps-badge" class="fps-badge" hidden>-- FPS</div>
+        <!-- Aviso de que está viendo una seña -->
+        <div id="sign-badge" class="sign-badge" hidden>✋ Viendo seña…</div>
 
                 <!-- Pantalla inicial con el botón para pedir permiso de cámara -->
         <div id="start-panel" class="panel">
@@ -65,6 +67,45 @@
         <label><input type="checkbox" id="toggle-face" checked> Cara</label>
         <label><input type="checkbox" id="toggle-pose" checked> Postura</label>
       </fieldset>
+
+      <!-- Reconocimiento: lo que dices en señas, escrito -->
+      <section class="card" aria-labelledby="recognize-title">
+        <div class="card-header">
+          <h2 id="recognize-title">Lo que dices en señas</h2>
+          <span id="recognize-state" class="state-pill">Apagado</span>
+        </div>
+        <p id="transcript" class="transcript" aria-live="polite"></p>
+        <p id="recognize-status" class="record-status" aria-live="polite"></p>
+        <div class="row-actions">
+          <button id="recognize-button" class="btn btn-primary" type="button">▶ Reconocer</button>
+          <button id="clear-transcript" class="btn btn-small" type="button">Borrar texto</button>
+        </div>
+      </section>
+
+      <!-- Enseñarle señas: ejemplos para que la app aprenda -->
+      <section class="card" aria-labelledby="teach-title">
+        <h2 id="teach-title">Enseñarle señas</h2>
+        <p class="hint">Haz cada seña <strong>unas 5 veces</strong>. Sube las manos para empezar
+          y bájalas al terminar cada una. Así sabe dónde empieza y termina.</p>
+        <div class="record-controls">
+          <select id="teach-type" aria-label="Tipo de seña">
+            <option value="word">Palabra</option>
+            <option value="letter">Letra</option>
+          </select>
+          <input id="teach-label" type="text" maxlength="40" autocomplete="off"
+                 placeholder="Ej: hola, gracias" aria-label="Palabra o letra a enseñar">
+          <button id="teach-button" class="btn btn-record" type="button">● Enseñar</button>
+        </div>
+        <p id="teach-status" class="record-status" aria-live="polite"></p>
+        <ul id="learned-list" class="library"></ul>
+        <div class="library-actions">
+          <button id="undo-example" class="btn btn-small" type="button">↶ Borrar último</button>
+          <button id="export-examples" class="btn btn-small" type="button">Exportar</button>
+          <label class="btn btn-small">Importar
+            <input id="import-examples" type="file" accept=".json,application/json" hidden>
+          </label>
+        </div>
+      </section>
     </section>
 
     <!-- ============ VISTA: GRABAR SEÑAS EN VIDEO ============ -->

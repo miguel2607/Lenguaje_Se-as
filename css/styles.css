@@ -400,6 +400,46 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--brand); outlin
 .library-empty { color: var(--muted); padding: 8px 0; }
 .library-actions { display: flex; gap: 8px; }
 
+/* ---------- Reconocimiento de señas ---------- */
+.state-pill {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #efe3ec;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.state-pill.on { background: #d7f5df; color: #1d6b33; }
+.state-pill.teach { background: #ffe0ea; color: var(--pink); }
+.transcript {
+  min-height: 3.2em;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--brand-dark);
+  overflow-wrap: anywhere;
+}
+.transcript:empty::before { content: 'Aquí aparecerá lo que digas…'; color: #b6a6b2; font-weight: 400; font-size: 1rem; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sign-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--on-primary);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.sign-badge[hidden] { display: none; }
+.learned-row { grid-template-columns: 1fr auto auto; }
+.count-low { color: var(--pink); font-weight: 700; }
+
 /* ---------- Pantallas grandes (tablet / computadora) ---------- */
 @media (min-width: 768px) {
   .app-main,

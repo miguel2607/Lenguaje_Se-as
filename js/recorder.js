@@ -17,7 +17,7 @@
 
 import { openCamera, closeCamera } from './camera.js';
 import { pickVideoFormat } from './video-store.js';
-import { normalizeText, makeSignKey } from './text-to-sign.js';
+import { normalizeText, makeSignKey, VALID_LETTERS } from './text-to-sign.js';
 import { BASIC_WORDS, BASIC_LETTERS } from './basic-signs.js';
 
 const COUNTDOWN_SECONDS = 3;
@@ -26,7 +26,6 @@ const MIN_RECORD_SECONDS = 0.5;
 const MAX_UPLOAD_MB = 80;
 // Calidad del video: suficiente para ver los dedos sin pesar mucho
 const VIDEO_BITS_PER_SECOND = 2_500_000;
-const VALID_LETTERS = /^([a-zñ0-9]|ch|ll|rr)$/;
 
 /**
  * Conecta la pestaña de grabación.

@@ -3,11 +3,11 @@
 Aplicación web (en camino a ser PWA) para que dos personas se comuniquen por videollamada desde el celular, con traducción entre **lengua de señas colombiana (LSC)** y texto.
 
 > **Estado actual:**
-> - **Cámara:** detecta en tiempo real **manos, cara y postura** con MediaPipe, dibuja los puntos sobre el video y muestra los FPS. Es la base para reconocer lo que dice en señas la otra persona.
+> - **Cámara:** detecta **manos, cara y postura** con MediaPipe y **reconoce las señas que le enseñaste**, escribiéndolas como texto (señas → texto).
 > - **Grabar señas:** grabas con el celular el **video** de cada seña (o subes uno de la galería).
 > - **Texto a señas:** escribes un texto y se reproducen **los videos de las señas**, uno tras otro.
 >
-> Todavía **no** reconoce señas (señas → texto) ni hace videollamada.
+> Todavía **no** hace videollamada. El reconocimiento es una primera versión: aprende de tus ejemplos (ver sección 4).
 
 ---
 
@@ -22,6 +22,11 @@ lenguaje_señas/
 │   ├── main.js           Crea las piezas, las conecta y maneja las pestañas
 │   ├── camera.js         Encender/apagar la cámara y mensajes de error en español
 │   ├── detection.js      Pestaña "Cámara": MediaPipe (manos, cara, postura), dibujo y FPS
+│   ├── sign-features.js  Convierte los puntos de cada cuadro en rasgos comparables
+│   ├── sign-recognizer.js Corta cada seña (manos arriba/abajo) y la compara con ejemplos (DTW)
+│   ├── recognition-view.js Pantalla para enseñarle señas y ver el texto reconocido
+│   ├── example-store.js  Guarda los ejemplos de señas (IndexedDB)
+│   ├── db.js             Base de datos del navegador (videos y ejemplos)
 │   ├── recorder.js       Pestaña "Grabar señas": graba o sube el video de cada seña
 │   ├── video-store.js    Guarda los videos en el celular (IndexedDB)
 │   ├── text-to-sign.js   Convierte texto en una secuencia de videos / letras a deletrear
@@ -154,7 +159,43 @@ La vista previa de la cámara frontal se ve como espejo, pero el **video guardad
 
 ---
 
-## 4. Qué verificar (lista de pruebas)
+## 4. Reconocer señas (señas → texto): cómo funciona
+
+### La idea
+
+La app no "sabe" LSC de fábrica: **aprende de ejemplos** que tú le das. Haces cada seña unas 5 veces y, cuando reconoce, compara lo que ves con esos ejemplos.
+
+```
+Enseñar:   cámara → puntos (MediaPipe) → rasgos → ejemplo guardado ("hola" ×5)
+Reconocer: cámara → puntos → rasgos → ¿a qué ejemplo se parece? → "hola" → texto
+```
+
+1. **Rasgos:** de cada cuadro se toma, para cada mano, **dónde está** (respecto a tus hombros, en "anchos de hombro") y **su forma** (cada dedo respecto a la muñeca, en "tamaños de mano"). Así no importa si estás cerca o lejos de la cámara.
+2. **Cortar la seña:** una seña empieza cuando **subes las manos** y termina cuando las **bajas** (o las sacas del cuadro). Por eso **entre seña y seña hay que bajar las manos**.
+3. **Comparar:** cada seña se resume en 24 cuadros y se compara con los ejemplos usando **DTW** (Dynamic Time Warping), que tolera que la hagas un poco más rápido o más lento.
+4. **Decidir:** gana la seña con el ejemplo más parecido. Si ninguna se parece lo suficiente, dice "No reconocí esa seña"; si dos se parecen casi igual, pregunta cuál era.
+5. Las **letras seguidas se juntan**: H, O, L, A → `HOLA`.
+
+### Cómo usarlo
+
+1. En **Cámara**, toca **Iniciar cámara** y espera a que carguen los detectores. Que se vean tus hombros y tus manos.
+2. En **Enseñarle señas**, escribe la palabra (o elige Letra), toca **● Enseñar** y haz la seña **5 veces**, bajando las manos después de cada una. Toca **■ Terminar**.
+3. Repite con otras señas.
+4. En **Lo que dices en señas**, toca **▶ Reconocer** y haz las señas: el texto aparece arriba.
+
+Si un ejemplo quedó mal, usa **↶ Borrar último**. Con **Exportar / Importar** guardas una copia de los ejemplos o los pasas a otro celular (importante porque cada enlace del túnel es otra "página" y no ve los datos anteriores).
+
+### Limitaciones (importante)
+
+- Funciona mejor con **la misma persona** que grabó los ejemplos y con **pocas señas** (decenas, no cientos). Para que funcione con cualquier persona hacen falta ejemplos de muchas personas.
+- Necesita **bajar las manos entre señas**. No reconoce deletreo rápido continuo ni frases sin pausas.
+- Por ahora usa **solo las manos** (posición y forma). Las expresiones de la cara, que en LSC también comunican, todavía no se usan.
+- Señas muy parecidas (misma forma de mano en el mismo lugar) se pueden confundir: enséñale más ejemplos de ambas.
+- Es una **traducción palabra por palabra**, sin la gramática de la LSC.
+
+---
+
+## 5. Qué verificar (lista de pruebas)
 
 | Prueba | Resultado esperado |
 |---|---|
@@ -175,12 +216,17 @@ La vista previa de la cámara frontal se ve como espejo, pero el **video guardad
 | Escribir `hola ana` | Video de `hola` y luego A-N-A deletreado (video o tarjeta) |
 | Cambiar la velocidad a 0,5× | Los videos van en cámara lenta |
 | Cambiar de pestaña mientras la cámara está prendida | La cámara se apaga y vuelve al regresar a "Cámara" |
+| Tocar "▶ Reconocer" sin ejemplos | Mensaje "Todavía no le has enseñado ninguna seña" |
+| Enseñar `hola` 5 veces (bajando las manos entre cada una) | "✓ Ejemplo 5 de hola guardado" y aparece en la lista |
+| Enseñar 2–3 señas distintas y luego "▶ Reconocer" | Al hacer cada seña aparece escrita en "Lo que dices" |
+| Hacer una seña que no le enseñaste | "No reconocí esa seña" |
+| Enseñar letras A, N y hacer A-N-A | Aparece `ANA` junto |
 
 **¿Qué FPS son aceptables?** Para reconocer señas en pasos futuros, unos **15 FPS o más** es razonable. Si tu celular va lento, desactiva la cara o la postura y observa cuánto mejora.
 
 ---
 
-## 5. Problemas comunes
+## 6. Problemas comunes
 
 - **"No se pudo cargar la detección"**: no hay internet o el CDN está bloqueado (algunas redes de universidades o empresas lo hacen). Prueba con otra red o con datos móviles.
 - **Permiso negado por error**: en Chrome Android toca el candado junto a la dirección → *Permisos* → *Cámara* → *Permitir*. En iPhone: *Ajustes → Safari → Cámara*.
@@ -190,7 +236,7 @@ La vista previa de la cámara frontal se ve como espejo, pero el **video guardad
 
 ---
 
-## 6. Decisiones técnicas (resumen)
+## 7. Decisiones técnicas (resumen)
 
 - **HTML, CSS y JavaScript sin frameworks ni bundlers**, para que sea fácil de entender.
 - **MediaPipe Tasks Vision 1.4.0** con versión fija desde jsDelivr.
@@ -199,11 +245,12 @@ La vista previa de la cámara frontal se ve como espejo, pero el **video guardad
 - **Video 640×480** y modelos livianos: suficiente precisión y mucho más rápido.
 - **Vista en espejo** solo con CSS; los datos detectados se guardan sin espejo.
 - **Señas como videos** grabados con `MediaRecorder` (mp4 en iPhone, webm en Android), en 720p y sin sonido, guardados en IndexedDB porque `localStorage` solo admite unos 5 MB.
+- **Reconocimiento con "vecino más cercano" + DTW** en vez de una red neuronal: aprende al instante con pocos ejemplos, no necesita entrenar en una computadora ni librerías extra, y cada comparación tarda unos milisegundos. Si más adelante hay muchos ejemplos de muchas personas, se puede pasar a un modelo entrenado (por ejemplo, con TensorFlow.js).
 - **Una sola cámara a la vez**: al salir de una pestaña se apaga su cámara, para ahorrar batería y evitar choques entre "Cámara" y "Grabar señas".
 
 ---
 
-## 7. Git
+## 8. Git
 
 El repositorio tiene configurado el remoto `origin` (GitHub). Para subir los cambios:
 
