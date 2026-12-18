@@ -38,11 +38,11 @@ export function normalizeText(text) {
 }
 
 /** Separa una palabra en letras, juntando ch/ll/rr si tienen seña grabada. */
-function splitIntoLetters(word, library) {
+function splitIntoLetters(word, available) {
   const letters = [];
   for (let i = 0; i < word.length; i++) {
     const pair = word.slice(i, i + 2);
-    if (DIGRAPHS.includes(pair) && library.get(LETTER_PREFIX + pair)) {
+    if (DIGRAPHS.includes(pair) && available(LETTER_PREFIX + pair)) {
       letters.push(pair);
       i++;
     } else {
@@ -55,10 +55,14 @@ function splitIntoLetters(word, library) {
 /**
  * Convierte un texto en una lista de elementos a reproducir.
  * Cada elemento es:
- *   { kind: 'sign',   label: 'hola',  sign: {...} }               seña grabada
- *   { kind: 'letter', label: 'a', word: 'ana', sign: {...}|null }  letra deletreada
+ *   { kind: 'sign',   label: 'hola',  sign, video }               seña grabada
+ *   { kind: 'letter', label: 'a', word: 'ana', sign, video }      letra deletreada
+ * "sign" es el movimiento (o null) y "video" la clave de su video (o null).
+ * "videos" es opcional: el almacén de videos.
  */
-export function textToSequence(text, library) {
+export function textToSequence(text, library, videos = null) {
+  const hasVideo = (key) => Boolean(videos?.has(key));
+  const available = (key) => Boolean(library.get(key)) || hasVideo(key);
   const words = normalizeText(text).split(' ').filter(Boolean);
   const items = [];
   let i = 0;
@@ -68,9 +72,8 @@ export function textToSequence(text, library) {
     // Probar primero frases largas (3 palabras), luego 2, luego 1
     for (let n = Math.min(MAX_PHRASE_WORDS, words.length - i); n >= 1; n--) {
       const phrase = words.slice(i, i + n).join(' ');
-      const sign = library.get(phrase);
-      if (sign) {
-        items.push({ kind: 'sign', label: phrase, sign });
+      if (available(phrase)) {
+        items.push({ kind: 'sign', label: phrase, sign: library.get(phrase), video: hasVideo(phrase) ? phrase : null });
         i += n;
         matched = true;
         break;
@@ -80,8 +83,9 @@ export function textToSequence(text, library) {
     if (!matched) {
       // Sin seña: deletrear la palabra
       const word = words[i];
-      for (const letter of splitIntoLetters(word, library)) {
-        items.push({ kind: 'letter', label: letter, word, sign: library.get(LETTER_PREFIX + letter) });
+      for (const letter of splitIntoLetters(word, available)) {
+        const key = LETTER_PREFIX + letter;
+        items.push({ kind: 'letter', label: letter, word, sign: library.get(key), video: hasVideo(key) ? key : null });
       }
       i++;
     }

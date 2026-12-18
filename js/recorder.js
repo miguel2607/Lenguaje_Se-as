@@ -6,32 +6,76 @@
    manos, cara y cuerpo. Luego los convierte con buildSign() y los
    guarda en la biblioteca con la palabra (o letra) que escribiste.
 
-   Quien grabe debería ser una persona que conozca bien la LSC: el
-   personaje repetirá exactamente los movimientos grabados.
+   Además graba el VIDEO de la cámara al mismo tiempo. Al traducir se
+   muestra ese video original; el movimiento guardado lo usa el
+   personaje 3D cuando eliges verlo a él.
+
+   También se puede subir un video ya grabado (por ejemplo, con la
+   cámara del celular). De ese solo se guarda el video.
+
+   Quien grabe debería ser una persona que conozca bien la LSC.
    ========================================================= */
 
 import { buildSign, captureFrame } from './sign-format.js';
 import { makeSignKey } from './sign-library.js';
 import { normalizeText } from './text-to-sign.js';
 import { BASIC_WORDS, BASIC_LETTERS } from './basic-signs.js';
+import { pickVideoFormat } from './video-store.js';
 
 const COUNTDOWN_SECONDS = 3;
 const VALID_LETTERS = /^([a-zñ0-9]|ch|ll|rr)$/;
+const MAX_UPLOAD_MB = 80;
+// Calidad del video grabado: suficiente para ver los dedos sin pesar mucho
+const VIDEO_BITS_PER_SECOND = 2_500_000;
+
+/** Graba el video de la cámara. stop() devuelve el archivo (Blob) o null. */
+function startVideoRecording(stream) {
+  const format = pickVideoFormat();
+  if (!stream || format === null) return { stop: async () => null };
+  let recorder;
+  try {
+    recorder = new MediaRecorder(stream, {
+      ...(format ? { mimeType: format } : {}),
+      videoBitsPerSecond: VIDEO_BITS_PER_SECOND,
+    });
+  } catch (error) {
+    console.warn('No se pudo grabar video:', error);
+    return { stop: async () => null };
+  }
+  const chunks = [];
+  recorder.ondataavailable = (event) => {
+    if (event.data.size > 0) chunks.push(event.data);
+  };
+  recorder.start();
+  return {
+    stop: () => new Promise((resolve) => {
+      recorder.onstop = () => resolve(chunks.length
+        ? new Blob(chunks, { type: recorder.mimeType || format || 'video/webm' })
+        : null);
+      recorder.stop();
+    }),
+  };
+}
 
 /**
  * Conecta los controles de grabación de la página.
- * - library: la biblioteca de señas
+ * - library: la biblioteca de señas (movimientos)
+ * - videos: el almacén de videos
+ * - getStream(): la transmisión de la cámara (para grabar el video)
  * - isCameraReady(): dice si la cámara y MediaPipe ya están listos
  * - enableAllDetectors(): enciende manos, cara y postura
  * Devuelve handleFrame(results, aspect), que main.js llama en cada cuadro.
  */
-export function initRecorder({ library, isCameraReady, enableAllDetectors }) {
+export function initRecorder({ library, videos, getStream, isCameraReady, enableAllDetectors }) {
   const typeSelect = document.getElementById('record-type');
   const labelInput = document.getElementById('record-label');
   const durationSelect = document.getElementById('record-duration');
   const recordButton = document.getElementById('record-button');
   const statusText = document.getElementById('record-status');
   const overlay = document.getElementById('record-overlay');
+  const uploadInput = document.getElementById('upload-input');
+
+  const hasSign = (key) => Boolean(library.get(key) || videos.has(key));
 
   // Estado: 'idle' (quieto) → 'countdown' → 'recording'
   let state = 'idle';
@@ -76,7 +120,7 @@ export function initRecorder({ library, isCameraReady, enableAllDetectors }) {
     const target = validateLabel();
     if (!target) return;
 
-    if (library.get(target.key) &&
+    if (hasSign(target.key) &&
         !window.confirm(`Ya existe una seña para "${target.label}". ¿Quieres reemplazarla?`)) {
       return;
     }
@@ -102,27 +146,79 @@ export function initRecorder({ library, isCameraReady, enableAllDetectors }) {
     overlay.className = 'record-overlay recording';
     overlay.textContent = '● Grabando';
     setStatus(`Haz la seña de "${target.label}" ahora.`);
+    const videoRecording = startVideoRecording(getStream());
     await new Promise((resolve) => {
       finishRecording = resolve;
       // Seguro: si la detección se pausa (cambias de pestaña), terminamos igual
       setTimeout(resolve, recordDurationMs + 1500);
     });
+    state = 'saving';
+    const videoBlob = await videoRecording.stop();
 
-    // Guardar
-    state = 'idle';
+    // Guardar: primero el video, luego el movimiento para el personaje
     overlay.hidden = true;
-    recordButton.disabled = false;
+    const saved = [];
+    const problems = [];
+    if (videoBlob) {
+      try {
+        await videos.save(target.key, videoBlob);
+        saved.push(`video de ${(videoBlob.size / 1e6).toFixed(1)} MB`);
+      } catch (error) {
+        problems.push(error.message);
+      }
+    } else {
+      problems.push('Este navegador no permitió grabar el video.');
+    }
     try {
       const sign = buildSign(target.label, frames);
       library.save(target.key, sign);
-      const seconds = (sign.duration / 1000).toFixed(1);
-      setStatus(`✓ Guardada "${target.label}" (${seconds} s, ${sign.frames.length} cuadros). ` +
-        'Pruébala en la pestaña "Texto a señas".', 'success');
+      saved.push('movimiento para el personaje');
+    } catch (error) {
+      problems.push(error.message);
+    }
+
+    state = 'idle';
+    recordButton.disabled = false;
+    if (saved.length) {
+      setStatus(`✓ Guardada "${target.label}" (${saved.join(' + ')}). ` +
+        'Pruébala en la pestaña "Texto a señas".' + (problems.length ? ' Aviso: ' + problems.join(' ') : ''),
+        'success');
+      labelInput.value = '';
+    } else {
+      setStatus(problems.join(' '), 'error');
+    }
+  }
+
+  // ---------- Subir un video ya grabado ----------
+
+  uploadInput.addEventListener('change', async () => {
+    const file = uploadInput.files[0];
+    uploadInput.value = ''; // permite volver a elegir el mismo archivo
+    if (!file || state !== 'idle') return;
+    if (!file.type.startsWith('video/')) {
+      setStatus('El archivo elegido no es un video.', 'error');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_MB * 1e6) {
+      setStatus(`El video pesa más de ${MAX_UPLOAD_MB} MB. Recórtalo a solo la seña.`, 'error');
+      return;
+    }
+    const target = validateLabel();
+    if (!target) return;
+    if (hasSign(target.key) &&
+        !window.confirm(`Ya existe una seña para "${target.label}". ¿Quieres reemplazarla por este video?`)) {
+      return;
+    }
+    try {
+      await videos.save(target.key, file);
+      // El movimiento anterior ya no corresponde a este video: se borra
+      if (library.local?.[target.key]) library.remove(target.key);
+      setStatus(`✓ Video guardado para "${target.label}" (${(file.size / 1e6).toFixed(1)} MB).`, 'success');
       labelInput.value = '';
     } catch (error) {
       setStatus(error.message, 'error');
     }
-  }
+  });
 
   // ---------- Lista guiada de señas básicas ----------
 
@@ -144,7 +240,7 @@ export function initRecorder({ library, isCameraReady, enableAllDetectors }) {
     let done = 0;
     list.replaceChildren();
     for (const text of items) {
-      const recorded = Boolean(library.get(makeSignKey(text, isLetter)));
+      const recorded = hasSign(makeSignKey(text, isLetter));
       if (recorded) done++;
       const li = document.createElement('li');
       const button = document.createElement('button');
@@ -165,6 +261,7 @@ export function initRecorder({ library, isCameraReady, enableAllDetectors }) {
   }
 
   library.addEventListener('change', renderBasics);
+  videos.addEventListener('change', renderBasics);
   renderBasics();
 
   recordButton.addEventListener('click', startRecording);

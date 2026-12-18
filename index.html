@@ -71,7 +71,7 @@
       <section class="card" aria-labelledby="record-title">
         <h2 id="record-title">Grabar una seña</h2>
         <p class="hint">Haz la seña frente a la cámara con hombros y manos visibles.
-          El personaje la repetirá igual.</p>
+          Se guarda el video y el movimiento. Empieza y termina con las manos abajo.</p>
         <div class="record-controls">
           <select id="record-type" aria-label="Tipo de seña">
             <option value="word">Palabra</option>
@@ -86,6 +86,9 @@
           </select>
           <button id="record-button" class="btn btn-record" type="button">Grabar</button>
         </div>
+        <label class="btn btn-small upload-button">📁 Subir un video ya grabado
+          <input id="upload-input" type="file" accept="video/*" hidden>
+        </label>
         <p id="record-status" class="record-status" aria-live="polite"></p>
 
         <!-- Lista guiada de señas básicas (se llena desde recorder.js) -->
@@ -106,6 +109,8 @@
       <!-- El personaje 2D se dibuja en este canvas -->
       <div class="avatar-stage">
         <canvas id="avatar-canvas" aria-label="Personaje que hace las señas"></canvas>
+        <!-- Aquí se reproducen los videos originales de las señas -->
+        <video id="sign-video" class="sign-video" playsinline muted hidden></video>
         <p id="avatar-caption" class="avatar-caption" aria-live="polite"></p>
       </div>
 
@@ -122,6 +127,12 @@
             <option value="0.75">0,75×</option>
             <option value="1" selected>1×</option>
             <option value="1.5">1,5×</option>
+          </select>
+        </label>
+        <label>Mostrar
+          <select id="mode-select">
+            <option value="video" selected>Video original</option>
+            <option value="avatar">Personaje 3D</option>
           </select>
         </label>
         <button id="stop-button" class="btn btn-small" type="button" disabled>■ Detener</button>
@@ -142,6 +153,7 @@
             <input id="import-input" type="file" accept=".json,application/json" hidden>
           </label>
         </div>
+        <p class="hint">"Exportar" guarda solo los movimientos; los videos quedan en este celular.</p>
         <p id="library-status" class="hint" aria-live="polite"></p>
       </section>
     </section>

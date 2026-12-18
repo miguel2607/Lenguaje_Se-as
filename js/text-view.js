@@ -1,7 +1,10 @@
 /* =========================================================
    Vista "Texto a señas"
 
-   - Escribes un texto y el personaje lo "dice" en señas.
+   - Escribes un texto y se reproduce en señas: con los VIDEOS
+     originales (uno tras otro) o con el personaje 3D, según "Mostrar".
+     Si una seña no tiene video, la hace el personaje; si no tiene
+     movimiento, se muestra su video.
    - Debajo se ve la secuencia: cada palabra con seña grabada aparece
      en verde; las que se deletrean, letra por letra.
    - Al final está la lista de señas guardadas (reproducir, borrar,
@@ -13,7 +16,9 @@ import { createAvatar3D } from './avatar3d.js';
 import { SignPlayer } from './sign-player.js';
 import { textToSequence, LETTER_PREFIX } from './text-to-sign.js';
 
-export function initTextView({ library }) {
+const MODE_KEY = 'senas-conecta:mode';
+
+export function initTextView({ library, videos }) {
   const avatarCanvas = document.getElementById('avatar-canvas');
   const caption = document.getElementById('avatar-caption');
   const form = document.getElementById('translate-form');
@@ -26,6 +31,12 @@ export function initTextView({ library }) {
   const exportButton = document.getElementById('export-button');
   const importInput = document.getElementById('import-input');
   const libraryStatus = document.getElementById('library-status');
+  const videoEl = document.getElementById('sign-video');
+  const modeSelect = document.getElementById('mode-select');
+
+  // Recordar si prefieres ver videos o el personaje
+  modeSelect.value = localStorage.getItem(MODE_KEY) ?? 'video';
+  modeSelect.addEventListener('change', () => localStorage.setItem(MODE_KEY, modeSelect.value));
 
   // Personaje: primero intentamos el 3D. Si el celular no soporta 3D
   // (WebGL) o no carga la librería, usamos el personaje 2D.
@@ -73,21 +84,85 @@ export function initTextView({ library }) {
       : `${item.word}  ·  letra ${item.label.toUpperCase()}`;
   }
 
+  /** ¿Este elemento se muestra con su video? */
+  const usesVideo = (item) => Boolean(item.video) && (modeSelect.value === 'video' || !item.sign);
+
+  /**
+   * Agrupa la secuencia en tramos: cada video va solo; los elementos
+   * seguidos que hace el personaje van juntos (así pasa de uno a otro
+   * sin volver al reposo).
+   */
+  function splitIntoSegments(items) {
+    const segments = [];
+    items.forEach((item, index) => {
+      const last = segments.at(-1);
+      if (usesVideo(item)) segments.push({ video: item.video, start: index, items: [item] });
+      else if (last && !last.video) last.items.push(item);
+      else segments.push({ video: null, start: index, items: [item] });
+    });
+    return segments;
+  }
+
+  let videoUrl = null;
+  function hideVideo() {
+    videoEl.pause();
+    videoEl.hidden = true;
+    videoEl.removeAttribute('src');
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+    videoUrl = null;
+  }
+
+  /** Reproduce un video guardado y espera a que termine (o a que lo detengan). */
+  async function playVideo(key, speed, run) {
+    const blob = await videos.get(key);
+    if (!blob || run !== runCount) return run === runCount;
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+    videoUrl = URL.createObjectURL(blob);
+    videoEl.src = videoUrl;
+    videoEl.hidden = false;
+    await new Promise((resolve) => {
+      videoEl.onended = resolve;
+      videoEl.onerror = resolve; // video dañado: seguimos con el siguiente
+      videoEl.onpause = () => { if (run !== runCount) resolve(); };
+      videoEl.play().then(() => { videoEl.playbackRate = speed; }).catch(resolve);
+      videoEl.playbackRate = speed;
+    });
+    return run === runCount;
+  }
+
   let runCount = 0; // para saber si una reproducción fue reemplazada por otra
   async function playItems(items) {
     const run = ++runCount;
+    player?.stop();
+    hideVideo();
     await ready; // esperar a que el personaje esté listo
+    if (run !== runCount) return;
     stopButton.disabled = false;
-    await player.play(items, {
-      speed: Number(speedSelect.value),
-      onItem: (i) => highlight(i, items),
-    });
-    if (run === runCount) stopButton.disabled = true;
+    const speed = Number(speedSelect.value);
+
+    for (const segment of splitIntoSegments(items)) {
+      let ok;
+      if (segment.video) {
+        highlight(segment.start, items);
+        ok = await playVideo(segment.video, speed, run);
+      } else {
+        hideVideo();
+        ok = await player.play(segment.items, {
+          speed,
+          onItem: (i) => { if (i >= 0) highlight(segment.start + i, items); },
+        });
+      }
+      if (!ok || run !== runCount) return;
+    }
+    // Al terminar: se queda el personaje en reposo
+    hideVideo();
+    highlight(-1);
+    stopButton.disabled = true;
   }
 
   form.addEventListener('submit', (event) => {
     event.preventDefault(); // evita que la página se recargue
-    const items = textToSequence(textInput.value, library);
+    const items = textToSequence(textInput.value, library, videos);
     renderSequence(items);
     if (items.length === 0) {
       caption.textContent = 'Escribe algo para traducir.';
@@ -97,15 +172,27 @@ export function initTextView({ library }) {
   });
 
   stopButton.addEventListener('click', () => {
+    runCount++; // cancela la reproducción en curso
     player?.stop();
+    hideVideo();
     highlight(-1);
     stopButton.disabled = true;
   });
 
   // ---------- Lista de señas guardadas ----------
 
+  /** Todas las señas: las que tienen movimiento y las que solo tienen video. */
+  function listEntries() {
+    const entries = library.list().map((e) => ({ ...e, video: videos.has(e.key) }));
+    const known = new Set(entries.map((e) => e.key));
+    for (const key of videos.keys) {
+      if (!known.has(key)) entries.push({ key, sign: null, source: 'local', video: true });
+    }
+    return entries.sort((a, b) => a.key.localeCompare(b.key, 'es'));
+  }
+
   function renderLibrary() {
-    const entries = library.list();
+    const entries = listEntries();
     const words = entries.filter((e) => !e.key.startsWith(LETTER_PREFIX)).length;
     const letters = entries.length - words;
     const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -120,7 +207,7 @@ export function initTextView({ library }) {
       return;
     }
 
-    for (const { key, sign, source } of entries) {
+    for (const { key, sign, source, video } of entries) {
       const row = document.createElement('li');
       row.className = 'library-row';
 
@@ -132,7 +219,11 @@ export function initTextView({ library }) {
 
       const meta = document.createElement('span');
       meta.className = 'library-meta';
-      meta.textContent = `${(sign.duration / 1000).toFixed(1)} s · ${source === 'local' ? 'grabada aquí' : 'incluida en la app'}`;
+      meta.textContent = [
+        video ? '🎥 video' : null,
+        sign ? `🧍 ${(sign.duration / 1000).toFixed(1)} s` : null,
+        source === 'local' ? 'grabada aquí' : 'incluida en la app',
+      ].filter(Boolean).join(' · ');
 
       const playButton = document.createElement('button');
       playButton.type = 'button';
@@ -140,7 +231,7 @@ export function initTextView({ library }) {
       playButton.textContent = '▶';
       playButton.setAttribute('aria-label', `Reproducir ${name.textContent}`);
       playButton.addEventListener('click', () => {
-        const items = [{ kind: 'sign', label: name.textContent, sign }];
+        const items = [{ kind: 'sign', label: name.textContent, sign, video: video ? key : null }];
         renderSequence(items);
         playItems(items);
         document.querySelector('.avatar-stage').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -149,15 +240,16 @@ export function initTextView({ library }) {
       row.append(name, meta, playButton);
 
       // Solo se pueden borrar las grabadas en este navegador
-      if (source === 'local') {
+      if (source === 'local' || video) {
         const deleteButton = document.createElement('button');
         deleteButton.type = 'button';
         deleteButton.className = 'btn btn-small btn-danger';
         deleteButton.textContent = '✕';
         deleteButton.setAttribute('aria-label', `Borrar ${name.textContent}`);
         deleteButton.addEventListener('click', () => {
-          if (window.confirm(`¿Borrar la seña "${name.textContent}"? No se puede deshacer.`)) {
-            library.remove(key);
+          if (window.confirm(`¿Borrar la seña "${name.textContent}" (video y movimiento)? No se puede deshacer.`)) {
+            if (source === 'local' && sign) library.remove(key);
+            videos.remove(key);
           }
         });
         row.append(deleteButton);
@@ -167,6 +259,7 @@ export function initTextView({ library }) {
   }
 
   library.addEventListener('change', renderLibrary);
+  videos.addEventListener('change', renderLibrary);
   renderLibrary();
 
   // ---------- Exportar / importar ----------

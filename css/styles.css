@@ -296,6 +296,17 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--brand); outlin
 }
 .letter-card[hidden] { display: none; }
 #avatar-canvas { display: block; width: 100%; height: 100%; }
+/* Video original de la seña, encima del personaje */
+.sign-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #2b1527;
+}
+.sign-video[hidden] { display: none; }
+.upload-button { margin-top: 10px; }
 .avatar-caption {
   position: absolute;
   left: 0; right: 0; bottom: 10px;
@@ -315,7 +326,7 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--brand); outlin
 .translate-form { display: flex; gap: 8px; }
 .translate-form input { flex: 1; }
 
-.player-controls { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.player-controls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .player-controls label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 
 .btn-small { padding: 6px 14px; min-height: 38px; font-size: 0.9rem; }

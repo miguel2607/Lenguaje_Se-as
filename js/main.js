@@ -16,6 +16,7 @@
 
 import { SignLibrary } from './sign-library.js';
 import { initRecorder } from './recorder.js';
+import { VideoStore } from './video-store.js';
 import { initTextView } from './text-view.js';
 
 // ---------- Configuración ----------
@@ -389,9 +390,12 @@ document.addEventListener('visibilitychange', () => {
 // =========================================================
 
 const library = new SignLibrary();
+const videos = new VideoStore();
 
 const recorder = initRecorder({
   library,
+  videos,
+  getStream: () => stream,
   isCameraReady: () => Boolean(stream && detectors.hands && animationId),
   // Para grabar necesitamos los tres detectores encendidos
   enableAllDetectors: () => {
@@ -399,8 +403,9 @@ const recorder = initRecorder({
   },
 });
 
-const textView = initTextView({ library });
+const textView = initTextView({ library, videos });
 library.load();
+videos.load();
 
 for (const tab of document.querySelectorAll('.tab')) {
   tab.addEventListener('click', () => {

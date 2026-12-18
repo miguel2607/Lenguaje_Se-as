@@ -20,7 +20,8 @@ lenguaje_señas/
 ├── js/
 │   ├── main.js           Paso 1 (cámara, MediaPipe, dibujo, FPS) + pestañas; conecta todo
 │   ├── sign-format.js    Formato de una seña grabada y conversión al "espacio del personaje"
-│   ├── recorder.js       Grabador: cuenta regresiva, captura cuadros, guarda la seña
+│   ├── recorder.js       Grabador: cuenta regresiva, graba video + movimiento, subir video
+│   ├── video-store.js    Guarda los videos de las señas en el celular (IndexedDB)
 │   ├── sign-library.js   Biblioteca de señas (data/signs.json + las grabadas en el navegador)
 │   ├── text-to-sign.js   Convierte texto en una secuencia de señas / letras a deletrear
 │   ├── avatar3d.js       Personaje 3D (Three.js) con el logo de Mocawa en la camisa
@@ -127,20 +128,25 @@ cámara → MediaPipe → puntos → seña  ──→  texto → secuencia → p
 2. Aléjate hasta que se vean **tus hombros y tus manos**.
 3. En **Grabar una seña** elige **Palabra** o **Letra**, escribe cuál es (por ejemplo `hola` o `a`) y la duración.
 4. Toca **Grabar**: hay una cuenta regresiva de 3 segundos y luego graba. Haz la seña.
-5. Se guarda automáticamente. Se recortan solos los momentos sin manos al inicio y al final.
+5. Se guardan automáticamente **dos cosas**: el **video original** y el **movimiento** (los puntos) para el personaje 3D.
+
+**Subir un video ya grabado:** escribe la palabra o letra y toca **📁 Subir un video ya grabado** para elegir un video de la galería (por ejemplo, grabado con la cámara normal del celular). De ese video se guarda solo el video, sin movimiento para el personaje. Recórtalo antes para que tenga solo la seña (máximo 80 MB).
+
+**Consejos para grabar bien:** celular apoyado o en trípode, encuadre de la cintura hacia arriba, buena luz de frente, fondo liso, y empezar y terminar con las manos abajo para que las señas encadenen bien.
 
 ### Traducir texto
 
 1. En **Texto a señas**, escribe la frase y toca **Traducir**.
-2. Cada palabra **con seña grabada** se reproduce (ficha verde).
+2. Cada palabra **con seña grabada** se reproduce (ficha morada). Con **Mostrar → Video original** se ven tus videos uno tras otro; con **Mostrar → Personaje 3D** la hace el personaje. Si una seña no tiene video la hace el personaje, y si solo tiene video se muestra el video.
 3. Las palabras **sin seña** se **deletrean** con el alfabeto manual (fichas grises). Si la letra tampoco está grabada, el personaje muestra la letra en una tarjeta (ficha punteada).
 4. Se reconocen frases de hasta 3 palabras: si grabas `buenos dias`, tiene prioridad sobre `buenos` + `dias`.
 5. Mayúsculas, tildes y signos no importan (`¡Buenos DÍAS!` = `buenos dias`). La **ñ** sí se respeta.
 
 ### Dónde se guardan las señas
 
-- Las que grabas quedan **solo en ese navegador y ese dispositivo** (`localStorage`). Una seña de 2,5 s ocupa unos 70 KB y el navegador guarda unos 5 MB, así que caben **aproximadamente 60–70 señas**. Para guardar más hará falta pasar a IndexedDB en un paso futuro.
-- Con **Exportar** descargas `signs.json` con todas tus señas. Con **Importar** las cargas en otro dispositivo.
+- Las que grabas quedan **solo en ese navegador y ese dispositivo**. Los movimientos van en `localStorage` (unos 70 KB por seña, caben unas 60–70) y los **videos en IndexedDB** (de 0,5 a 1 MB por seña; caben cientos).
+- Si cambia la dirección (por ejemplo, un enlace nuevo del túnel de Cloudflare), el navegador la trata como otra página y **no verá las señas guardadas en la anterior**.
+- Con **Exportar** descargas `signs.json` con los **movimientos** (los videos no se incluyen). Con **Importar** los cargas en otro dispositivo.
 - Para que **todos** los que usen la app tengan las señas: reemplaza `data/signs.json` del proyecto por el archivo exportado y haz commit.
 
 ### ⚠️ Limitaciones importantes
