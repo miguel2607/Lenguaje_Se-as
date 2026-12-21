@@ -22,7 +22,7 @@
    lo usen.
    ========================================================= */
 
-import { MODEL_FRAMES, MODEL_FEATURES } from './sign-features.js';
+import { MODEL_FRAMES, MODEL_FEATURES, FACE_START, mirrorModelInput } from './sign-features.js';
 
 const TF_URL = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.fesm.min.js';
 const LOCAL_MODEL = 'indexeddb://senas-conecta-modelo';
@@ -33,10 +33,24 @@ export const MIN_EXAMPLES_PER_SIGN = 5;
 const EPOCHS = 60;           // vueltas completas sobre los datos
 const BATCH_SIZE = 32;
 const VALIDATION_SHARE = 0.2; // parte de los datos que se guarda para probar
+const TEST_PEOPLE_SHARE = 0.15; // con muchas personas: parte de ellas que se guarda para probar
 
 // Para aceptar una seña: probabilidad mínima y ventaja sobre la segunda
 const MIN_PROBABILITY = 0.6;
 const MIN_MARGIN = 0.2;
+
+/**
+ * Deja respirar a la pantalla sin pausar el entrenamiento. (La espera
+ * normal de TensorFlow.js se detiene si la pestaña no está a la vista;
+ * esta sigue funcionando aunque cambies de pestaña.)
+ */
+function breathe() {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => resolve();
+    channel.port2.postMessage(0);
+  });
+}
 
 let tfPromise = null;
 /** Descarga TensorFlow.js (solo cuando hace falta: pesa ~1,5 MB). */
@@ -79,7 +93,9 @@ function gaussian() {
   return Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 }
 
-function augment(input) {
+function augment(original) {
+  // La mitad de las veces, en espejo (para reconocer también a zurdos)
+  const input = Math.random() < 0.5 ? mirrorModelInput(original) : original;
   const out = new Float32Array(input.length);
   const speed = 0.85 + Math.random() * 0.3;
   const shift = (Math.random() - 0.5) * 4;
@@ -96,18 +112,40 @@ function augment(input) {
   return out;
 }
 
+/** Ejemplos con cara (cejas, ojos, boca) en algún cuadro. */
+function hasFace(input) {
+  for (let t = 0; t < MODEL_FRAMES; t++) if (input[t * MODEL_FEATURES + FACE_START] === 1) return true;
+  return false;
+}
+
+/** Copia sin la parte de la cara (para modelos entrenados sin cara). */
+function withoutFace(input) {
+  const out = Float32Array.from(input);
+  for (let t = 0; t < MODEL_FRAMES; t++) {
+    out.fill(0, t * MODEL_FEATURES + FACE_START, (t + 1) * MODEL_FEATURES);
+  }
+  return out;
+}
+
 // ---------- Separar datos para entrenar y para probar ----------
 
 /**
- * Si hay 3 o más personas, se prueba con una persona que el modelo
- * NUNCA vio (la prueba más honesta). Si no, con un 20 % al azar.
+ * Se prueba con personas que el modelo NUNCA vio (la prueba más
+ * honesta): con 10 o más personas, un 15 % de ellas; con 3 a 9, una.
+ * Con menos personas, con un 20 % de los ejemplos al azar.
  */
 function splitData(examples) {
   const people = [...new Set(examples.map((e) => e.person || '(sin nombre)'))];
+  if (people.length >= 10) {
+    const shuffled = [...people].sort(() => Math.random() - 0.5);
+    const testPeople = new Set(shuffled.slice(0, Math.round(people.length * TEST_PEOPLE_SHARE)));
+    const isTest = (e) => testPeople.has(e.person || '(sin nombre)');
+    return { train: examples.filter((e) => !isTest(e)), test: examples.filter(isTest), testPerson: `${testPeople.size} personas` };
+  }
   if (people.length >= 3) {
     const testPerson = people[Math.floor(Math.random() * people.length)];
     const isTest = (e) => (e.person || '(sin nombre)') === testPerson;
-    return { train: examples.filter((e) => !isTest(e)), test: examples.filter(isTest), testPerson };
+    return { train: examples.filter((e) => !isTest(e)), test: examples.filter(isTest), testPerson: `una persona (${testPerson})` };
   }
   const train = [];
   const test = [];
@@ -171,8 +209,9 @@ export class SignModel extends EventTarget {
   predict(input) {
     if (!this.model) return null;
     const tf = this.tf;
+    const data = this.info.ignoreFace ? withoutFace(input) : input;
     const probabilities = tf.tidy(() =>
-      this.model.predict(tf.tensor3d(input, [1, MODEL_FRAMES, MODEL_FEATURES])).dataSync());
+      this.model.predict(tf.tensor3d(data, [1, MODEL_FRAMES, MODEL_FEATURES])).dataSync());
     const ranking = this.info.labels
       .map((l, i) => ({ ...l, probability: probabilities[i] }))
       .sort((a, b) => b.probability - a.probability);
@@ -200,9 +239,11 @@ export class SignModel extends EventTarget {
 
   /**
    * Entrena un modelo nuevo con los ejemplos. onProgress(texto, fracción 0–1).
+   * options.epochs: cuántas vueltas (por defecto EPOCHS).
+   * options.save: guardarlo en este dispositivo (por defecto sí).
    * Devuelve la información del modelo (incluida su precisión de prueba).
    */
-  async train(allExamples, onProgress = () => {}) {
+  async train(allExamples, onProgress = () => {}, { epochs = EPOCHS, save = true } = {}) {
     const problem = SignModel.checkData(allExamples);
     if (problem) throw new Error(problem);
     onProgress('Cargando TensorFlow.js…', 0);
@@ -211,7 +252,12 @@ export class SignModel extends EventTarget {
     // Solo señas con suficientes ejemplos
     const counts = new Map();
     for (const e of allExamples) if (e.input) counts.set(e.key, (counts.get(e.key) ?? 0) + 1);
-    const examples = allExamples.filter((e) => e.input && counts.get(e.key) >= MIN_EXAMPLES_PER_SIGN);
+    let examples = allExamples.filter((e) => e.input && counts.get(e.key) >= MIN_EXAMPLES_PER_SIGN);
+    // Si la mayoría de los ejemplos no tiene cara (por ejemplo, datos con
+    // las caras borrosas), el modelo aprende sin cara y también la ignora
+    // al reconocer. Así no confunde "no se ve la cara" con una seña.
+    const ignoreFace = examples.filter((e) => hasFace(e.input)).length < examples.length / 2;
+    if (ignoreFace) examples = examples.map((e) => ({ ...e, input: withoutFace(e.input) }));
     const labels = [...new Map(examples.map((e) => [e.key, { key: e.key, label: e.label }])).values()]
       .sort((a, b) => a.key.localeCompare(b.key, 'es'));
     const classIndex = new Map(labels.map((l, i) => [l.key, i]));
@@ -236,9 +282,11 @@ export class SignModel extends EventTarget {
     };
 
     try {
-      for (let epoch = 1; epoch <= EPOCHS; epoch++) {
+      for (let epoch = 1; epoch <= epochs; epoch++) {
         const batch = makeBatch(train, true);
-        await model.fit(batch.xs, batch.ys, { epochs: 1, batchSize: BATCH_SIZE, shuffle: true, verbose: 0 });
+        await model.fit(batch.xs, batch.ys, {
+          epochs: 1, batchSize: BATCH_SIZE, shuffle: true, verbose: 0, yieldEvery: 'never',
+        });
         tf.dispose([batch.xs, batch.ys]);
         const accuracy = evaluate();
         // Guardamos la mejor versión (la que más acierta en la prueba)
@@ -246,8 +294,8 @@ export class SignModel extends EventTarget {
           best.weights?.forEach((w) => w.dispose());
           best = { accuracy, weights: model.getWeights().map((w) => w.clone()) };
         }
-        onProgress(`Entrenando… vuelta ${epoch} de ${EPOCHS} · acierto en prueba: ${Math.round(accuracy * 100)} %`, epoch / EPOCHS);
-        await tf.nextFrame(); // deja respirar a la pantalla
+        onProgress(`Entrenando… vuelta ${epoch} de ${epochs} · acierto en prueba: ${Math.round(accuracy * 100)} %`, epoch / epochs);
+        await breathe();
       }
       model.setWeights(best.weights);
     } finally {
@@ -258,7 +306,8 @@ export class SignModel extends EventTarget {
     const info = {
       labels,
       accuracy: Math.round(best.accuracy * 100),
-      testedWith: testPerson ? `una persona que no vio (${testPerson})` : 'ejemplos que no vio',
+      testedWith: testPerson ? `${testPerson} que no vio` : 'ejemplos que no vio',
+      ignoreFace,
       examples: examples.length,
       people: [...new Set(examples.map((e) => e.person).filter(Boolean))].length,
       trainedAt: new Date().toISOString(),
@@ -266,12 +315,14 @@ export class SignModel extends EventTarget {
       features: MODEL_FEATURES,
     };
     model.setUserDefinedMetadata(info);
-    onProgress('Guardando el modelo…', 1);
-    await model.save(LOCAL_MODEL);
-    localStorage.setItem(LOCAL_FLAG, '1');
+    if (save) {
+      onProgress('Guardando el modelo…', 1);
+      await model.save(LOCAL_MODEL);
+      localStorage.setItem(LOCAL_FLAG, '1');
+    }
     this.model?.dispose();
     this.model = model;
-    this.info = { ...info, source: 'local' };
+    this.info = { ...info, source: save ? 'local' : 'app' };
     this.notifyChange();
     return this.info;
   }

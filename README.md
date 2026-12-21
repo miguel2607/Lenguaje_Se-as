@@ -34,7 +34,10 @@ lenguaje_señas/
 │   ├── text-view.js      Pestaña "Texto a señas": reproduce los videos y lista "Mis señas"
 │   └── basic-signs.js    Lista de señas básicas para grabar (palabras, alfabeto, números)
 ├── model/
-│   └── LEEME.md          Aquí va el modelo de IA descargado, para que todos lo usen
+│   ├── LEEME.md          Qué es esta carpeta
+│   ├── modelo-senas.json         Modelo de IA incluido (entrenado con LSC70)
+│   └── modelo-senas.weights.bin
+├── tools/lsc70/          Herramienta para volver a entrenar el modelo con LSC70 (no es parte de la app)
 ├── assets/
 │   └── mocawa-logo.png   Logo de Mocawa Resort (pantalla de espera del reproductor)
 ├── .gitignore            Archivos que git no debe guardar
@@ -166,12 +169,14 @@ La vista previa de la cámara frontal se ve como espejo, pero el **video guardad
 
 ### La idea
 
-La app no "sabe" LSC de fábrica: **aprende de ejemplos**. Hay dos formas de reconocer, y la app usa la mejor disponible:
+La app **ya trae un modelo de IA** entrenado con el conjunto **LSC70** (70 personas, ver más abajo). Reconoce **47 señas**: A–Z (con Ñ), los números 1 y 4–10, y las palabras hola, buenas, días, tardes, noches, yo, nombre, años, gustar, licor, mil y millón. Para otras palabras hay que enseñárselas.
+
+Hay dos formas de reconocer, y la app usa la mejor disponible:
 
 | Forma | Cuándo se usa | Para qué sirve |
 |---|---|---|
 | **Comparación con ejemplos** | Mientras no haya modelo entrenado | Pruebas rápidas: funciona con 5 ejemplos, pero sobre todo con la persona que los grabó |
-| **Modelo de IA** (TensorFlow.js) | Cuando entrenas uno, o si hay uno en la carpeta `model/` | Lo de verdad: aprende de **varias personas** y reconoce a personas nuevas |
+| **Modelo de IA** (TensorFlow.js) | Viene incluido (carpeta `model/`), o el que entrenes en tu dispositivo | Lo de verdad: aprende de **varias personas** y reconoce a personas nuevas |
 
 ```
 Enseñar:   cámara → puntos (MediaPipe) → rasgos → ejemplo guardado ("hola", persona "Ana")
@@ -189,8 +194,9 @@ Reconocer: cámara → puntos → rasgos → modelo → "hola" → texto
 Una red neuronal pequeña: dos capas **Conv1D** (aprenden movimientos cortos a lo largo de la seña), un promedio en el tiempo y dos capas **Dense** que deciden qué seña es. Cada seña entra como 32 cuadros × 181 números.
 
 - **Se entrena dentro de la app**, en el navegador: no hay que instalar Python ni nada. Es más rápido en una computadora.
-- Durante el entrenamiento ve los ejemplos con **pequeñas variaciones** (más rápido o lento, algo corridos, con temblor) para que no se los aprenda de memoria.
-- **Prueba honesta:** si hay 3 o más personas, guarda a una aparte y mide cuánto acierta con ella, que el modelo nunca vio. Ese porcentaje aparece en pantalla.
+- Durante el entrenamiento ve los ejemplos con **pequeñas variaciones** (más rápido o lento, algo corridos, con temblor) y la mitad de las veces **en espejo**, para reconocer también a personas zurdas.
+- **Prueba honesta:** guarda aparte a personas que el modelo nunca vio (el 15 % si hay 10 o más personas; una, si hay de 3 a 9) y mide cuánto acierta con ellas. Ese porcentaje aparece en pantalla.
+- Si la mayoría de los ejemplos no tiene cara visible (como LSC70, que tiene las caras borrosas), el modelo **aprende sin la cara** y también la ignora al reconocer.
 - Se guarda en el dispositivo. Con **⬇ Descargar** obtienes 2 archivos; si los pones en `model/` y publicas la app, **todos** usan ese modelo.
 
 ### Cómo recolectar datos y entrenar
@@ -203,13 +209,26 @@ Una red neuronal pequeña: dos capas **Conv1D** (aprenden movimientos cortos a l
 
 **¿Cuántos datos?** Mínimo 5 ejemplos de 2 señas para que deje entrenar. Para que funcione bien con personas nuevas: **unas 20 repeticiones por seña, de 5 a 10 personas distintas** (idealmente personas sordas que usen LSC). Más personas importa más que más repeticiones de la misma.
 
+### El modelo incluido: LSC70
+
+El modelo de `model/` se entrenó con **LSC70** ("Speak in Colombian Sign Language: A Dynamic LSC70 Database"), de la **Universidad del Cauca**, publicado en [Mendeley Data](https://data.mendeley.com/datasets/9ssyn8tff5/2) con licencia **CC BY 4.0** (se puede usar dando crédito a los autores).
+
+- **70 personas**, cada una hizo cada seña una vez; de cada seña hay 6 fotos de su primer segundo.
+- Se pasaron las 19.704 fotos por MediaPipe (la mano se encontró en el 98 %) y se convirtieron con el **mismo** extractor de rasgos que usa la cámara.
+- Cada seña dio 2 ejemplos: tal cual y con la mano **subiendo y bajando** (como se ve en vivo). Total: 6.504 ejemplos de 47 señas.
+- **Resultado: acierta el 88 % con 11 personas que nunca vio.**
+
+Para volver a entrenarlo (por ejemplo, con más vueltas) está la herramienta `tools/lsc70/entrenar.html`. Los pasos están al principio de ese archivo; las fotos y los puntos detectados se guardan **fuera** del proyecto (pesan 1 GB).
+
 ### Limitaciones (importante)
 
-- **No trae señas aprendidas**: el resultado depende de los datos que recolectes. Sin datos de varias personas, no reconocerá bien a gente nueva.
+- **Sabe 47 señas.** Las palabras del hotel (habitación, baño, agua, gracias…) no están en LSC70: hay que enseñárselas con ejemplos de varias personas.
+- **Si entrenas un modelo en tu dispositivo, reemplaza al incluido** (y olvida las señas de LSC70 que no le enseñes). Para tener las dos cosas hay que entrenar juntando los datos de LSC70 con los tuyos (pendiente).
+- LSC70 solo muestra el **primer segundo** de cada seña: las señas largas pueden reconocerse peor en vivo que en la prueba.
+- El 88 % se midió con fotos de LSC70, no con la cámara en vivo: hay que probarlo con personas reales.
 - Necesita **bajar las manos entre señas**. No reconoce deletreo rápido continuo ni frases sin pausas.
 - Señas muy parecidas se pueden confundir: dale más ejemplos de ambas.
 - Es una **traducción palabra por palabra**, sin la gramática de la LSC.
-- Probado con movimientos **simulados** (reconoció a una persona simulada que no vio); falta medirlo con datos reales.
 
 ---
 

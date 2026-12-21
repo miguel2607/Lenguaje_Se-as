@@ -52,6 +52,12 @@ const HAND_VALUES = 1 + 2 + 20 * 3;      // ¿está? + posición + forma
 export const MODEL_FEATURES = 2 * HAND_VALUES + POSE_POINTS.length * 2 + 1 + FACE_POINTS.length * 2;
 /** Cuántos cuadros tiene cada seña para el modelo. */
 export const MODEL_FRAMES = 32;
+/** Dónde empieza la parte de la cara dentro de cada cuadro. */
+export const FACE_START = 2 * HAND_VALUES + POSE_POINTS.length * 2;
+
+// Pares izquierda/derecha (posiciones dentro de POSE_POINTS y FACE_POINTS)
+const POSE_PAIRS = [[1, 2], [3, 4], [5, 6]];
+const FACE_PAIRS = [[0, 3], [1, 4], [2, 5], [6, 10], [7, 11], [8, 12], [9, 13], [14, 15]];
 
 /**
  * Crea un extractor de rasgos. Recuerda la última posición de los
@@ -153,6 +159,45 @@ function modelVector(hands, results, aspect, reference) {
     });
   }
   return vec;
+}
+
+/**
+ * La misma seña vista en espejo (como si la hiciera una persona zurda):
+ * cambia izquierda por derecha. Sirve para entrenar con más variedad.
+ */
+export function mirrorModelInput(input) {
+  const out = new Float32Array(input.length);
+  const swapPoints = (from, to, pairs, start) => {
+    for (const [a, b] of pairs) {
+      for (const [x, y] of [[a, b], [b, a]]) {
+        to[start + x * 2] = -from[start + y * 2];
+        to[start + x * 2 + 1] = from[start + y * 2 + 1];
+      }
+    }
+  };
+  for (let t = 0; t < input.length / MODEL_FEATURES; t++) {
+    const frame = input.subarray(t * MODEL_FEATURES, (t + 1) * MODEL_FEATURES);
+    const mirrored = out.subarray(t * MODEL_FEATURES, (t + 1) * MODEL_FEATURES);
+    mirrored.set(frame);
+    // Manos: la izquierda pasa a ser la derecha, con x al revés
+    for (let side = 0; side < 2; side++) {
+      const from = (1 - side) * HAND_VALUES;
+      const to = side * HAND_VALUES;
+      mirrored[to] = frame[from];
+      for (let i = 1; i < HAND_VALUES; i++) {
+        const isX = i === 1 || (i >= 3 && (i - 3) % 3 === 0);
+        mirrored[to + i] = isX ? -frame[from + i] : frame[from + i];
+      }
+    }
+    // Cuerpo y cara: x al revés y se cambian los puntos izquierdos por los derechos
+    const poseStart = 2 * HAND_VALUES;
+    for (let i = 0; i < POSE_POINTS.length; i++) mirrored[poseStart + i * 2] = -frame[poseStart + i * 2];
+    swapPoints(frame, mirrored, POSE_PAIRS, poseStart);
+    const faceStart = FACE_START + 1;
+    for (let i = 0; i < FACE_POINTS.length; i++) mirrored[faceStart + i * 2] = -frame[faceStart + i * 2];
+    swapPoints(frame, mirrored, FACE_PAIRS, faceStart);
+  }
+  return out;
 }
 
 /** Datos de una seña para el modelo: MODEL_FRAMES cuadros seguidos en una sola lista. */

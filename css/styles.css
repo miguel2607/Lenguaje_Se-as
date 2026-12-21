@@ -474,3 +474,5 @@ label.btn { display: inline-flex; align-items: center; justify-content: center; 
 .basics-title { margin: 12px 0 6px; font-size: 0.9rem; color: var(--muted); }
 .chip-button { font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer; min-height: 34px; }
 .chip-button:active { transform: scale(0.96); }
+.hint.credit { font-size: 0.8rem; }
+.credit a { color: var(--brand); }

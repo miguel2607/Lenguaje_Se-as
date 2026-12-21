@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrenar con LSC70</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 24px auto; padding: 0 16px; color: #2b1a28; }
+    h1 { color: #7b3f6e; }
+    button { background: #7b3f6e; color: #fff; border: 0; border-radius: 999px; padding: 10px 18px; font-weight: 700; cursor: pointer; margin: 4px 4px 4px 0; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    label { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
+    input[type=number] { width: 70px; }
+    #log { background: #faf7fb; border: 1px solid #e6d7e2; border-radius: 12px; padding: 12px; white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; min-height: 160px; }
+    .hint { color: #6b5a67; }
+  </style>
+</head>
+<body>
+  <h1>Entrenar el modelo con LSC70</h1>
+  <p class="hint">Herramienta para quien mantiene la app (no es parte de la app). Antes, en una terminal:
+    <code>py tools/lsc70/indice.py RUTA_LSC70</code> y luego
+    <code>py tools/lsc70/servidor.py RUTA_LSC70 RUTA_LSC70/landmarks RUTA_LSC70/modelo</code>.
+    Deja esta pestaña a la vista mientras trabaja.</p>
+
+  <p>
+    <label><input id="skip-detect" type="checkbox" checked> Usar puntos ya detectados (si existen)</label>
+    <label>Vueltas <input id="epochs" type="number" value="40" min="1" max="200"></label>
+    <label>Personas <input id="people" type="number" value="70" min="3" max="70"></label>
+  </p>
+  <button id="run" type="button">1. Detectar, convertir y entrenar</button>
+  <button id="save" type="button" disabled>2. Guardar modelo</button>
+  <pre id="log"></pre>
+
+  <script type="module" src="entrenar.js"></script>
+</body>
+</html>
